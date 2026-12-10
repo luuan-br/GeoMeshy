@@ -175,6 +175,30 @@ pub fn register(e: &mut Engine) {
                 Ok(())
             },
         )
+        .register_fn(
+            "ball",
+            |s: &mut Sprite, cx: Dynamic, cy: Dynamic, rx: Dynamic, ry: Dynamic, c: Dynamic| -> Res<()> {
+                let p = paint(&c)?;
+                s.0.borrow_mut().ball(num(&cx)?, num(&cy)?, num(&rx)?, num(&ry)?, p);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "limb",
+            |s: &mut Sprite,
+             x0: Dynamic,
+             y0: Dynamic,
+             x1: Dynamic,
+             y1: Dynamic,
+             r0: Dynamic,
+             r1: Dynamic,
+             c: Dynamic|
+             -> Res<()> {
+                let p = paint(&c)?;
+                s.0.borrow_mut().limb(num(&x0)?, num(&y0)?, num(&x1)?, num(&y1)?, num(&r0)?, num(&r1)?, p);
+                Ok(())
+            },
+        )
         .register_fn("poly", |s: &mut Sprite, pts: Dynamic, c: Dynamic| -> Res<()> {
             let p = paint(&c)?;
             let a = pts

@@ -24,6 +24,7 @@ the caller's sprite; use `s.copy()` for an independent clone.
 
 | Draw | `px(x,y,c)` `rect(x,y,w,h,c)` `hline` `vline` `line(x0,y0,x1,y1,c)` `ellipse(cx,cy,rx,ry,c)` `poly([[x,y],...],c)` |
 |---|---|
+| Round shapes | `ball(cx,cy,rx,ry,c)` (ellipsoid) and `limb(x0,y0,x1,y1,r0,r1,c)` (tapered tube with round ends): with a `ramp(c)` the shading follows the form, lit from the top-left |
 | Edit | `outline(ink)` `outline_sel(ink, amount)` `paste(src,x,y)` `recolor(from,to)` `clear()` |
 | Read | `get(x,y)` (-1 if transparent) `colors()` `w` `h` |
 | New sprite | `copy()` `mirror_x()` `shift(dx,dy)` `crop(x,y,w,h)` `zoom(n)` `sheet([[a,b],[c]])` |

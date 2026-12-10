@@ -94,6 +94,20 @@ impl Paint {
     }
 }
 
+impl Paint {
+    /// Color of a round surface whose normal is `(nx, ny, nz)` (z toward the viewer). The light
+    /// comes from the top-left-front, and a ramp becomes light / mid / dark bands.
+    pub fn lit(self, nx: f64, ny: f64, nz: f64) -> [u8; 4] {
+        match self {
+            Paint::Ramp(r) => {
+                let i = -0.50 * nx - 0.58 * ny + 0.64 * nz;
+                opaque(r[if i > 0.74 { 0 } else if i < 0.30 { 2 } else { 1 }])
+            }
+            other => other.at(0.0, 0.0),
+        }
+    }
+}
+
 fn opaque(c: u32) -> [u8; 4] {
     let [r, g, b] = unpack(c);
     [r, g, b, 255]
@@ -160,6 +174,50 @@ impl Canvas {
                 let (u, v) = ((x as f64 + 0.5 - cx) / rx, (y as f64 + 0.5 - cy) / ry);
                 if u * u + v * v <= 1.0 {
                     self.put(x, y, p.at(u, v));
+                }
+            }
+        }
+    }
+
+    /// Round, lit ellipsoid: like [`Canvas::ellipse`] but a ramp is shaded as a sphere would be.
+    pub fn ball(&mut self, cx: f64, cy: f64, rx: f64, ry: f64, p: Paint) {
+        if rx <= 0.0 || ry <= 0.0 {
+            return;
+        }
+        for y in (cy - ry).floor() as i64..=(cy + ry).ceil() as i64 {
+            for x in (cx - rx).floor() as i64..=(cx + rx).ceil() as i64 {
+                let (u, v) = ((x as f64 + 0.5 - cx) / rx, (y as f64 + 0.5 - cy) / ry);
+                let d = u * u + v * v;
+                if d <= 1.0 {
+                    self.put(x, y, p.lit(u, v, (1.0 - d).sqrt()));
+                }
+            }
+        }
+    }
+
+    /// Round, lit, tapered limb from `(x0, y0)` (radius `r0`) to `(x1, y1)` (radius `r1`), with
+    /// round ends. Used for arms, legs and any tube-like part.
+    pub fn limb(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, r0: f64, r1: f64, p: Paint) {
+        let (r0, r1) = (r0.max(0.0), r1.max(0.0));
+        let rmax = r0.max(r1);
+        if rmax <= 0.0 {
+            return;
+        }
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let len2 = dx * dx + dy * dy;
+        for y in (y0.min(y1) - rmax).floor() as i64..=(y0.max(y1) + rmax).ceil() as i64 {
+            for x in (x0.min(x1) - rmax).floor() as i64..=(x0.max(x1) + rmax).ceil() as i64 {
+                let (qx, qy) = (x as f64 + 0.5, y as f64 + 0.5);
+                let t = if len2 > 0.0 { (((qx - x0) * dx + (qy - y0) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+                let (cx, cy) = (x0 + dx * t, y0 + dy * t);
+                let r = r0 + (r1 - r0) * t;
+                if r <= 0.0 {
+                    continue;
+                }
+                let (ux, uy) = ((qx - cx) / r, (qy - cy) / r);
+                let d = ux * ux + uy * uy;
+                if d <= 1.0 {
+                    self.put(x, y, p.lit(ux, uy, (1.0 - d).sqrt()));
                 }
             }
         }
@@ -476,6 +534,24 @@ mod tests {
         let [l, m, d] = ramp(0xa22633);
         assert_eq!(m, 0xa22633);
         assert!(unpack(l)[0] > unpack(m)[0] && unpack(d)[0] < unpack(m)[0]);
+    }
+
+    #[test]
+    fn ball_and_limb_are_lit_from_the_top_left() {
+        let r = ramp(0x40a050);
+        let mut c = Canvas::new(16, 16);
+        c.ball(8.0, 8.0, 6.0, 6.0, Paint::Ramp(r));
+        assert_eq!(c.get(5, 5).map(|p| pack([p[0], p[1], p[2]])), Some(r[0]));
+        assert_eq!(c.get(11, 11).map(|p| pack([p[0], p[1], p[2]])), Some(r[2]));
+        assert!(c.get(0, 0).unwrap()[3] == 0);
+        let mut l = Canvas::new(24, 8);
+        l.limb(4.0, 4.0, 20.0, 4.0, 3.0, 2.0, Paint::Ramp(r));
+        assert!(l.is_opaque(4, 4) && l.is_opaque(19, 4) && !l.is_opaque(12, 0));
+        assert_eq!(l.get(12, 2).map(|p| pack([p[0], p[1], p[2]])), Some(r[0]));
+        assert_eq!(l.get(12, 5).map(|p| pack([p[0], p[1], p[2]])), Some(r[2]));
+        let mut d = Canvas::new(8, 8);
+        d.limb(4.0, 4.0, 4.0, 4.0, 2.0, 2.0, Paint::Flat(0x112233));
+        assert!(d.is_opaque(4, 4));
     }
 
     #[test]
