@@ -35,8 +35,10 @@ use geomeshy_mesh::Mesh;
 
 mod api;
 mod declarative;
+mod sprite_api;
 
 pub use api::register;
+pub use geomeshy_sprite::Canvas;
 
 /// Everything a model file declares.
 #[derive(Clone, Debug, Default)]
@@ -98,6 +100,7 @@ pub fn engine_limited(base: Option<&Path>, limit: Option<Duration>) -> Engine {
     e.on_print(|s| eprintln!("{s}"));
     e.on_debug(|s, _, pos| eprintln!("[debug {pos}] {s}"));
     register(&mut e);
+    sprite_api::register(&mut e);
     e
 }
 
@@ -260,6 +263,32 @@ pub fn run_model_limited(
         collision,
         extra,
     })
+}
+
+/// Build the pixel sprites of a `.rhai` file: `fn build()` returns a sprite, a list of sprites
+/// or a map name -> sprite. Names are empty for a single sprite and `00`, `01`... for a list.
+pub fn load_sprites(path: &Path) -> Result<Vec<(String, Canvas)>, String> {
+    let src = std::fs::read_to_string(path).map_err(|e| located(path, e))?;
+    let dir = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    run_sprites(&src, Some(&dir)).map_err(|e| located(path, e))
+}
+
+/// Sprites from source, like [`load_sprites`] without a file.
+pub fn run_sprites(src: &str, base: Option<&Path>) -> Result<Vec<(String, Canvas)>, String> {
+    let e = engine_limited(base, Some(Duration::from_secs(120)));
+    let ast = e.compile(src).map_err(|err| err.to_string())?;
+    if !has_fn(&ast, "build", 0) {
+        return Err("sprite file must define fn build()".into());
+    }
+    let mut scope = Scope::new();
+    e.run_ast_with_scope(&mut scope, &ast).map_err(fmt_err)?;
+    let out = e
+        .call_fn::<Dynamic>(&mut scope, &ast, "build", ())
+        .map_err(fmt_err)?;
+    sprite_api::collect(out)
 }
 
 /// Evaluate an expression or script and return the mesh it produces (for quick

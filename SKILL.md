@@ -105,6 +105,10 @@ Studio before accepting a candidate. See
 [`docs/agent-pipeline.md`](docs/agent-pipeline.md). The MCP server is local and
 can be launched with `geomeshy mcp --workspace <dir>`.
 
+## Pixel sprites
+
+For small 2D characters and props use `geomeshy sprite file.rhai --zoom 8` and look at the `_x8.png` preview. The API and the shading conventions are in `docs/sprites.md`. Same rule as models: every pixel comes from code.
+
 ## Rules
 
 - All generated geometry must come from code; do not use image or 3D generators.

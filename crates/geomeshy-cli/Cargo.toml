@@ -17,6 +17,7 @@ geomeshy-export.workspace = true
 geomeshy-render.workspace = true
 geomeshy-validation.workspace = true
 geomeshy-lang.workspace = true
+geomeshy-sprite.workspace = true
 geomeshy-workflow.workspace = true
 geomeshy-mcp.workspace = true
 serde_json.workspace = true

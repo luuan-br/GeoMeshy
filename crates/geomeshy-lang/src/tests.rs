@@ -159,3 +159,65 @@ fn time_limit_stops_runaway_scripts() {
     .unwrap_err();
     assert!(e.contains("time limit"), "{e}");
 }
+
+// --- pixel sprites ---
+
+fn sprites(src: &str) -> Vec<(String, Canvas)> {
+    run_sprites(src, None).unwrap_or_else(|e| panic!("{src}\n{e}"))
+}
+
+#[test]
+fn sprite_draws_shades_and_outlines() {
+    let s = sprites(
+        "fn build() {
+            let s = sprite(16, 16);
+            s.ellipse(8, 8, 5, 5, ramp(0xf5c49c));
+            s.px(8, 8, 0x102030);
+            s.outline(0x181425);
+            s
+        }",
+    );
+    assert_eq!(s.len(), 1);
+    let c = &s[0].1;
+    assert_eq!((c.w, c.h), (16, 16));
+    assert_eq!(c.get(8, 8), Some([0x10, 0x20, 0x30, 255]));
+    assert_eq!(c.get(8, 2), Some([0x18, 0x14, 0x25, 255])); // outline above the disc
+    assert!(c.colors().len() >= 4); // light, mid, dark, pixel and outline
+}
+
+#[test]
+fn sprite_helpers_share_the_canvas_and_copy_is_independent() {
+    let s = sprites(
+        "fn dot(s, x) { s.px(x, 0, 0xff0000); }
+         fn build() {
+            let a = sprite(4, 1);
+            dot(a, 1);
+            let b = a.copy();
+            dot(a, 2);
+            #{ a: a, b: b, flip: a.mirror_x() }
+        }",
+    );
+    let by = |n: &str| s.iter().find(|(k, _)| k == n).unwrap().1.clone();
+    assert_eq!(by("a").colors().len(), 1);
+    assert!(by("a").is_opaque(1, 0) && by("a").is_opaque(2, 0));
+    assert!(by("b").is_opaque(1, 0) && !by("b").is_opaque(2, 0));
+    assert!(by("flip").is_opaque(2, 0) && by("flip").is_opaque(1, 0));
+}
+
+#[test]
+fn sprite_sheet_erase_and_errors() {
+    let s = sprites(
+        "fn build() {
+            let a = sprite(4, 4);
+            a.rect(0, 0, 4, 4, 0xffffff);
+            a.rect(1, 1, 2, 2, -1);
+            sheet([[a, a.mirror_x()], [a]])
+        }",
+    );
+    let c = &s[0].1;
+    assert_eq!((c.w, c.h), (8, 8));
+    assert!(!c.is_opaque(1, 1) && c.is_opaque(0, 0) && !c.is_opaque(6, 6));
+    assert!(run_sprites("fn build() { sprite(4, 4).rect(0, 0, 2, 2, 1.5) }", None).is_err());
+    assert!(run_sprites("fn build() { 5 }", None).unwrap_err().contains("sprite"));
+    assert!(run_sprites("let x = 1;", None).unwrap_err().contains("build"));
+}

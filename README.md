@@ -97,6 +97,7 @@ entry points in the Rhai example.
 geomeshy build <model.geo|model.rhai>... [--out DIR]
 geomeshy render <model.geo|model.rhai> -o <file.png> [--view NAME|YAW,PITCH]
 geomeshy beauty <model.geo|model.rhai> -o <file.png>
+geomeshy sprite <sprites.rhai> [--out DIR] [--zoom N] [--bg 0xRRGGBB]
 geomeshy eval <expression> -o <file.glb|obj|stl>
 geomeshy run <dir> init|candidate|accept|reject|finish|studio ...
 geomeshy compare <before.json> <after.json> [--allow-change PART]
@@ -112,6 +113,8 @@ generation; both file types build into the same geometry and validation
 pipeline. The Rust core is split into mesh, SDF, procedural geometry, rendering,
 validation, export and workflow crates under [`crates/`](crates/). See the
 [`.geo` language reference](docs/geo-language.md) for syntax and current limits.
+
+`geomeshy sprite` builds pixel-art sprites (see [`docs/sprites.md`](docs/sprites.md)): a `.rhai` file whose `build()` returns a sprite, a list or a map of sprites, written as PNGs with transparency plus a zoomed preview.
 
 Imported Rhai modules have one known naming restriction: a local function with
 the same name and arity as an imported function can interfere with closures in

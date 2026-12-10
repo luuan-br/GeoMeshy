@@ -230,6 +230,7 @@ dependencies = [
  "geomeshy-mcp",
  "geomeshy-mesh",
  "geomeshy-render",
+ "geomeshy-sprite",
  "geomeshy-validation",
  "geomeshy-workflow",
  "serde_json",
@@ -256,6 +257,7 @@ dependencies = [
  "geomeshy-mesh",
  "geomeshy-procedural",
  "geomeshy-sdf",
+ "geomeshy-sprite",
  "geomeshy-validation",
  "rhai",
  "serde_json",
@@ -302,6 +304,13 @@ version = "0.1.0"
 dependencies = [
  "geomeshy-core",
  "geomeshy-mesh",
+]
+
+[[package]]
+name = "geomeshy-sprite"
+version = "0.1.0"
+dependencies = [
+ "png",
 ]
 
 [[package]]

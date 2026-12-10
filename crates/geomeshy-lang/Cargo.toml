@@ -12,5 +12,6 @@ geomeshy-mesh.workspace = true
 geomeshy-sdf.workspace = true
 geomeshy-procedural.workspace = true
 geomeshy-validation.workspace = true
+geomeshy-sprite.workspace = true
 serde_json.workspace = true
 rhai.workspace = true

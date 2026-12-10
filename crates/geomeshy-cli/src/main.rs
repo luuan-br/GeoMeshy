@@ -19,6 +19,8 @@ USAGE
                   [--style studio|toon] [--sun X,Y,Z] [--bg R,G,B]
   geomeshy beauty <model.geo|model.rhai> -o <file.png> [--yaw D] [--pitch D] [--size WxH]
       PBR presentation shot via headless Chrome/Edge (GEOMESHY_BROWSER).
+  geomeshy sprite <sprites.rhai> [--out DIR] [--zoom N] [--bg 0xRRGGBB]
+      Build pixel-art sprites: <name>.png (native, transparent) and <name>_xN.png (zoomed preview).
   geomeshy run <dir> init <plan.json>
   geomeshy run <dir> candidate <model.geo|model.rhai> [--change PART]... [--remove PART]...
   geomeshy run <dir> accept|reject <evidence>
@@ -331,6 +333,44 @@ fn cmd_critic(a: &Args) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn cmd_sprite(a: &Args) -> Result<ExitCode, String> {
+    a.check(&["out", "zoom", "bg"])?;
+    let file = a.pos.first().ok_or("sprite: give a sprite file")?;
+    let path = Path::new(file);
+    let zoom: usize = match a.one("zoom") {
+        None => 8,
+        Some(z) => z
+            .parse()
+            .ok()
+            .filter(|n| (1..=64).contains(n))
+            .ok_or("--zoom: a whole number from 1 to 64")?,
+    };
+    let bg = match a.one("bg") {
+        None => 0x6b8e5a,
+        Some(b) => u32::from_str_radix(b.trim_start_matches("0x").trim_start_matches('#'), 16)
+            .map_err(|_| "--bg: a color like 0x6b8e5a")?,
+    };
+    let out = a
+        .one("out")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| path.parent().map(|d| d.join("out")).unwrap_or_else(|| PathBuf::from("out")));
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("sprite");
+    for (name, c) in geomeshy_lang::load_sprites(path)? {
+        let base = if name.is_empty() {
+            stem.to_string()
+        } else {
+            format!("{stem}_{name}")
+        };
+        c.save(&out.join(format!("{base}.png"))).map_err(|e| e.to_string())?;
+        c.on_background(bg)
+            .zoom(zoom)
+            .save(&out.join(format!("{base}_x{zoom}.png")))
+            .map_err(|e| e.to_string())?;
+        println!("{base}: {}x{}, {} colors -> {}", c.w, c.h, c.colors().len(), out.display());
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn cmd_mcp(a: &Args) -> Result<ExitCode, String> {
     a.check(&["workspace", "allow-build"])?;
     let ws = a.one("workspace").ok_or("mcp: give --workspace <dir>")?;
@@ -363,6 +403,7 @@ fn main() -> ExitCode {
                 "eval" => cmd_eval(&a),
                 "render" => cmd_render(&a),
                 "beauty" => cmd_beauty(&a),
+                "sprite" => cmd_sprite(&a),
                 "run" => cmd_run(&a),
                 "compare" => cmd_compare(&a),
                 "critic" => cmd_critic(&a),

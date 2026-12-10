@@ -20,6 +20,7 @@ geomeshy-lang = { path = "crates/geomeshy-lang" }
 geomeshy-workflow = { path = "crates/geomeshy-workflow" }
 geomeshy-mcp = { path = "crates/geomeshy-mcp" }
 geomeshy-export = { path = "crates/geomeshy-export" }
+geomeshy-sprite = { path = "crates/geomeshy-sprite" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
