@@ -22,7 +22,7 @@ use std::rc::Rc;
 
 use rhai::{Array, Dynamic, Engine, EvalAltResult, INT};
 
-use geomeshy_sprite::{self as spr, Canvas, Paint, INK};
+use geomeshy_sprite::{self as spr, palette, Anim, Canvas, Paint, SpriteItem, INK};
 
 use crate::api::num;
 
@@ -97,23 +97,101 @@ fn sprite_of(d: &Dynamic) -> Res<Sprite> {
         .ok_or_else(|| format!("expected a sprite, got {}", d.type_name()).into())
 }
 
-/// Every sprite in `d`: one sprite, a list, or a map of name -> sprite.
-pub fn collect(d: Dynamic) -> Result<Vec<(String, Canvas)>, String> {
-    let one = |d: &Dynamic| sprite_of(d).map(|s| s.0.borrow().clone()).map_err(|e| e.to_string());
-    if d.is::<Sprite>() {
-        return Ok(vec![(String::new(), one(&d)?)]);
+/// An animated sheet: a sprite plus how it splits into frames (`anim(...)` in scripts).
+#[derive(Clone)]
+pub struct AnimSprite {
+    pub canvas: Canvas,
+    pub anim: Anim,
+}
+
+fn item_of(name: String, d: &Dynamic) -> Result<SpriteItem, String> {
+    if let Some(a) = d.clone().try_cast::<AnimSprite>() {
+        return Ok(SpriteItem { name, canvas: a.canvas, anim: Some(a.anim) });
+    }
+    let s = sprite_of(d).map_err(|_| format!("expected a sprite or anim(...), got {}", d.type_name()))?;
+    let c = s.0.borrow().clone();
+    Ok(SpriteItem { name, canvas: c, anim: None })
+}
+
+fn is_sprite_like(d: &Dynamic) -> bool {
+    d.is::<Sprite>() || d.is::<AnimSprite>()
+}
+
+/// Every sprite in `d`: one sprite or animation, a list, or a map of name -> sprite.
+pub fn collect(d: Dynamic) -> Result<Vec<SpriteItem>, String> {
+    if is_sprite_like(&d) {
+        return Ok(vec![item_of(String::new(), &d)?]);
     }
     if let Some(a) = d.read_lock::<Array>() {
-        return a
-            .iter()
-            .enumerate()
-            .map(|(i, x)| Ok((format!("{i:02}"), one(x)?)))
-            .collect();
+        return a.iter().enumerate().map(|(i, x)| item_of(format!("{i:02}"), x)).collect();
     }
     if let Some(m) = d.read_lock::<rhai::Map>() {
-        return m.iter().map(|(k, v)| Ok((k.to_string(), one(v)?))).collect();
+        return m.iter().map(|(k, v)| item_of(k.to_string(), v)).collect();
     }
     Err("build() must return a sprite, a list of sprites or a map name -> sprite".into())
+}
+
+fn anim_from(frames: Array, m: rhai::Map) -> Res<AnimSprite> {
+    let take = |l: &Array| -> Res<Vec<Canvas>> {
+        l.iter().map(|x| sprite_of(x).map(|s| s.0.borrow().clone())).collect()
+    };
+    let mut rows: Vec<Vec<Canvas>> = vec![];
+    if frames.first().is_some_and(|f| f.is_array()) {
+        for r in frames.iter() {
+            let l = r.read_lock::<Array>().ok_or("anim: every row must be a list of sprites")?;
+            rows.push(take(&l)?);
+        }
+    } else {
+        rows.push(take(&frames)?);
+    }
+    if rows.iter().all(|r| r.is_empty()) {
+        return err("anim: no frames");
+    }
+    let refs: Vec<Vec<&Canvas>> = rows.iter().map(|r| r.iter().collect()).collect();
+    let c = Canvas::sheet(&refs);
+    let fw = rows.iter().flatten().map(|c| c.w).max().unwrap_or(1);
+    let fh = rows.iter().flatten().map(|c| c.h).max().unwrap_or(1);
+    let a = anim_opts(&m, [fw, fh])?;
+    a.check(&c)?;
+    Ok(AnimSprite { canvas: c, anim: a })
+}
+
+/// Options of `anim(...)`: fps, repeat, rows (names), frame ([w, h] or n).
+fn anim_opts(m: &rhai::Map, guess: [usize; 2]) -> Res<Anim> {
+    let mut a = Anim { frame: guess, fps: 8.0, looped: true, rows: vec![] };
+    for (k, v) in m {
+        match k.as_str() {
+            "fps" => a.fps = num(v)?,
+            "repeat" => a.looped = v.as_bool().map_err(|_| "anim: repeat is true or false")?,
+            "rows" => {
+                let l = v.read_lock::<Array>().ok_or("anim: rows is a list of names")?;
+                a.rows = l.iter().map(|x| x.to_string()).collect();
+            }
+            "frame" => {
+                a.frame = if let Some(l) = v.read_lock::<Array>() {
+                    if l.len() != 2 {
+                        return err("anim: frame is [w, h] or n");
+                    }
+                    [size(&l[0], "frame width")?, size(&l[1], "frame height")?]
+                } else {
+                    let n = size(v, "frame")?;
+                    [n, n]
+                }
+            }
+            other => return err(format!("anim: unknown option `{other}`. Options: fps, repeat, rows, frame")),
+        }
+    }
+    Ok(a)
+}
+
+fn palette_list(d: &Dynamic) -> Res<Vec<u32>> {
+    if let Ok(name) = d.clone().into_string() {
+        return palette::named(&name)
+            .map(|p| p.to_vec())
+            .ok_or_else(|| format!("unknown palette `{name}`; known: pico8, sweetie16").into());
+    }
+    let a = d.read_lock::<Array>().ok_or("expected a palette: a list of 0xRRGGBB or a name")?;
+    a.iter().map(color).collect()
 }
 
 pub fn register(e: &mut Engine) {
@@ -256,6 +334,27 @@ pub fn register(e: &mut Engine) {
                 _ => -1,
             })
         })
+        .register_fn("swap", |s: &mut Sprite, from: Dynamic, to: Dynamic| -> Res<()> {
+            let (f, t) = (palette_list(&from)?, palette_list(&to)?);
+            if f.len() != t.len() {
+                return err(format!("swap: {} colors to replace but {} new colors", f.len(), t.len()));
+            }
+            s.0.borrow_mut().swap(&f, &t);
+            Ok(())
+        })
+        .register_fn("quantize", |s: &mut Sprite, pal: Dynamic| -> Res<()> {
+            let p = palette_list(&pal)?;
+            s.0.borrow_mut().quantize(&p);
+            Ok(())
+        })
+        .register_fn("anim", |s: &mut Sprite, m: rhai::Map| -> Res<AnimSprite> {
+            let c = s.0.borrow().clone();
+            let rows = m.get("rows").and_then(|r| r.read_lock::<Array>().map(|a| a.len())).unwrap_or(1).max(1);
+            let side = c.h / rows;
+            let a = anim_opts(&m, [side.max(1), side.max(1)])?;
+            a.check(&c)?;
+            Ok(AnimSprite { canvas: c, anim: a })
+        })
         .register_fn("colors", |s: &mut Sprite| -> Array {
             s.0.borrow()
                 .colors()
@@ -278,6 +377,20 @@ pub fn register(e: &mut Engine) {
             Ok(Sprite::new(s.0.borrow().zoom(size(&n, "zoom")?)))
         });
 
+    e.register_type_with_name::<AnimSprite>("Anim")
+        .register_get("frames", |a: &mut AnimSprite| a.anim.columns(&a.canvas) as INT)
+        .register_get("rows", |a: &mut AnimSprite| a.anim.row_count(&a.canvas) as INT)
+        .register_fn("to_string", |a: &mut AnimSprite| {
+            format!("Anim({}x{} frames of {}x{}, {} fps)", a.anim.columns(&a.canvas), a.anim.row_count(&a.canvas), a.anim.frame[0], a.anim.frame[1], a.anim.fps)
+        });
+    // `anim(frames, opts)`: a list of frames (one row) or of rows (lists of frames).
+    e.register_fn("anim", anim_from);
+    e.register_fn("anim", |frames: Array| anim_from(frames, rhai::Map::new()));
+    e.register_fn("palette", |name: &str| -> Res<Array> {
+        palette::named(name)
+            .map(|p| p.iter().map(|c| Dynamic::from_int(*c as INT)).collect())
+            .ok_or_else(|| format!("unknown palette `{name}`; known: pico8, sweetie16").into())
+    });
     e.register_fn("sprite", |w: Dynamic, h: Dynamic| -> Res<Sprite> {
         Ok(Sprite::new(Canvas::new(size(&w, "width")?, size(&h, "height")?)))
     });

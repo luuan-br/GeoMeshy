@@ -9,4 +9,5 @@ rust-version.workspace = true
 [dependencies]
 geomeshy-core.workspace = true
 geomeshy-mesh.workspace = true
+geomeshy-rig.workspace = true
 serde_json.workspace = true

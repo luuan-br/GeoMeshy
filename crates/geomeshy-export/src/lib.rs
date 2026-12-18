@@ -12,9 +12,11 @@ use geomeshy_mesh::{q5, Mesh};
 use serde_json::{json, Map, Value};
 
 pub mod assets;
+pub mod skinned;
 pub mod viewer;
 
 pub use assets::{enrich_glb, pack_glb, unpack_glb};
+pub use skinned::to_glb_skinned;
 pub use viewer::html;
 
 #[derive(Debug)]

@@ -1,0 +1,25 @@
+{
+  "name": "geomeshy-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@codemirror/lang-rust": "^6",
+    "@codemirror/theme-one-dark": "^6",
+    "@fontsource/atkinson-hyperlegible": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "^2",
+    "codemirror": "^6",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "vite": "^6"
+  }
+}

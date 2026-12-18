@@ -20,7 +20,11 @@ USAGE
   geomeshy beauty <model.geo|model.rhai> -o <file.png> [--yaw D] [--pitch D] [--size WxH]
       PBR presentation shot via headless Chrome/Edge (GEOMESHY_BROWSER).
   geomeshy sprite <sprites.rhai> [--out DIR] [--zoom N] [--bg 0xRRGGBB]
-      Build pixel-art sprites: <name>.png (native, transparent) and <name>_xN.png (zoomed preview).
+      Build pixel-art sprites: <name>.png (native, transparent), <name>_xN.png (zoomed preview),
+      the palette (.gpl and .png), a JSON index and, for anim(...) sheets, a Godot SpriteFrames .tres.
+  geomeshy fx <effect.rhai> [--out DIR]
+      Build a particle effect: <name>.tscn (Godot 4 GPUParticles3D), one texture per emitter,
+      <name>_flipbook.png (pixel sprite sheet) and a zoomed flipbook preview.
   geomeshy run <dir> init <plan.json>
   geomeshy run <dir> candidate <model.geo|model.rhai> [--change PART]... [--remove PART]...
   geomeshy run <dir> accept|reject <evidence>
@@ -355,19 +359,38 @@ fn cmd_sprite(a: &Args) -> Result<ExitCode, String> {
         .map(PathBuf::from)
         .unwrap_or_else(|| path.parent().map(|d| d.join("out")).unwrap_or_else(|| PathBuf::from("out")));
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("sprite");
-    for (name, c) in geomeshy_lang::load_sprites(path)? {
-        let base = if name.is_empty() {
-            stem.to_string()
-        } else {
-            format!("{stem}_{name}")
-        };
-        c.save(&out.join(format!("{base}.png"))).map_err(|e| e.to_string())?;
-        c.on_background(bg)
-            .zoom(zoom)
-            .save(&out.join(format!("{base}_x{zoom}.png")))
-            .map_err(|e| e.to_string())?;
-        println!("{base}: {}x{}, {} colors -> {}", c.w, c.h, c.colors().len(), out.display());
+    let items = geomeshy_lang::load_sprite_items(path)?;
+    let files = geomeshy_sprite::anim::write_all(&items, &out, stem, zoom, bg).map_err(|e| e.to_string())?;
+    for it in &items {
+        let c = &it.canvas;
+        let anim = it.anim.as_ref().map_or(String::new(), |a| {
+            format!(", {} x {} frames of {}x{} at {} fps", a.row_count(c), a.columns(c), a.frame[0], a.frame[1], a.fps)
+        });
+        println!("{}: {}x{}, {} colors{anim}", it.base(stem), c.w, c.h, c.colors().len());
     }
+    println!("-> {}: {}", out.display(), files.join(", "));
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_fx(a: &Args) -> Result<ExitCode, String> {
+    a.check(&["out"])?;
+    let path = Path::new(a.pos.first().ok_or("fx: give an effect file")?);
+    let out = a
+        .one("out")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| path.parent().map(|d| d.join("out")).unwrap_or_else(|| PathBuf::from("out")));
+    let fx = geomeshy_lang::load_effect(path)?;
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("fx");
+    let files = geomeshy_fx::godot::export(&fx, &out, stem).map_err(|e| e.to_string())?;
+    let n: usize = fx.emitters.iter().map(|e| e.amount).sum();
+    println!(
+        "{stem}: {} emitters, {n} particles, {:.2}s {} -> {}\n  {}",
+        fx.emitters.len(),
+        fx.duration(),
+        if fx.one_shot() { "once" } else { "loop" },
+        out.display(),
+        files.join("\n  ")
+    );
     Ok(ExitCode::SUCCESS)
 }
 
@@ -404,6 +427,7 @@ fn main() -> ExitCode {
                 "render" => cmd_render(&a),
                 "beauty" => cmd_beauty(&a),
                 "sprite" => cmd_sprite(&a),
+                "fx" => cmd_fx(&a),
                 "run" => cmd_run(&a),
                 "compare" => cmd_compare(&a),
                 "critic" => cmd_critic(&a),

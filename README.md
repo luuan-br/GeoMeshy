@@ -16,6 +16,27 @@ Blender or image-generation service.
 - **Portable:** the workspace builds with stable Rust and runs on CPU.
 - **Interoperable:** every build writes GLB, OBJ, STL and an HTML orbit viewer.
 
+## Desktop app
+
+[GeoMeshy Studio](apps/desktop/README.md) edits scripts and previews models, sprites and particle effects live,
+with sliders for top-level numeric constants and one-click export. No terminal needed.
+
+## Pixel sprites
+
+`geomeshy sprite` draws pixel art from Rhai, with animations exported as a Godot `SpriteFrames`
+resource and palettes as `.gpl`; see [docs/sprites.md](docs/sprites.md) and [`examples/sprites/`](examples/sprites/).
+
+## Skeletal animation
+
+Return `rig(mesh, skeleton, clips)` to get a skinned, animated GLB that Godot imports as a
+`Skeleton3D` with an `AnimationPlayer`; see [docs/animation.md](docs/animation.md) and
+[`examples/rigged/`](examples/rigged/).
+
+## Particle effects
+
+`geomeshy fx` turns a Rhai effect into a Godot 4 `GPUParticles3D` scene and a pixel flipbook;
+see [docs/particles.md](docs/particles.md) and [`examples/fx/`](examples/fx/).
+
 ## Quick start
 
 Install Rust stable, then build a model from the repository root:

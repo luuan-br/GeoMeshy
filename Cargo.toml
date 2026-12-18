@@ -21,13 +21,15 @@ geomeshy-workflow = { path = "crates/geomeshy-workflow" }
 geomeshy-mcp = { path = "crates/geomeshy-mcp" }
 geomeshy-export = { path = "crates/geomeshy-export" }
 geomeshy-sprite = { path = "crates/geomeshy-sprite" }
+geomeshy-fx = { path = "crates/geomeshy-fx" }
+geomeshy-rig = { path = "crates/geomeshy-rig" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.10"
 png = "0.17"
 font8x8 = { version = "0.3", default-features = false }
-rhai = { version = "1", features = ["serde", "no_custom_syntax"] }
+rhai = { version = "1", features = ["serde", "no_custom_syntax", "metadata"] }
 
 [profile.release]
 opt-level = "s"

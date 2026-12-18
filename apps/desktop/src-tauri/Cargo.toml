@@ -1,0 +1,37 @@
+[package]
+name = "geomeshy-studio"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Desktop app for GeoMeshy: edit scripts and see models, sprites and effects live"
+
+# Workspace próprio: o `cargo test --workspace` da raiz não compila o Tauri.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+geomeshy-lang = { path = "../../../crates/geomeshy-lang" }
+geomeshy-mesh = { path = "../../../crates/geomeshy-mesh" }
+geomeshy-export = { path = "../../../crates/geomeshy-export" }
+geomeshy-validation = { path = "../../../crates/geomeshy-validation" }
+geomeshy-workflow = { path = "../../../crates/geomeshy-workflow" }
+geomeshy-fx = { path = "../../../crates/geomeshy-fx" }
+geomeshy-sprite = { path = "../../../crates/geomeshy-sprite" }
+geomeshy-render = { path = "../../../crates/geomeshy-render" }
+anthropic = { version = "0.2.0", features = ["schemars"] }
+schemars = "1.2.3"
+tokio = { version = "1.54.2", features = ["rt"] }
+keyring = { version = "3", features = ["windows-native"] }
+
+[profile.dev.package."*"]
+opt-level = 2   # o motor de geometria fica lento demais sem otimização
+
+[profile.release]
+codegen-units = 1
+lto = "thin"

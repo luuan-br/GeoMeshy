@@ -1,0 +1,12 @@
+[package]
+name = "geomeshy-rig"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Skeletons, automatic skin weights, keyframe clips and CPU posing for GeoMeshy meshes"
+
+[dependencies]
+geomeshy-core.workspace = true
+geomeshy-mesh.workspace = true

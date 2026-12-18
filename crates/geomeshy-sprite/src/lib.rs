@@ -8,6 +8,11 @@
 use std::io::BufWriter;
 use std::path::Path;
 
+pub mod anim;
+pub mod palette;
+
+pub use anim::{Anim, SpriteItem};
+
 /// Default outline color (the deep navy used by the game art).
 pub const INK: u32 = 0x181425;
 
@@ -381,6 +386,38 @@ impl Canvas {
         }
     }
 
+    /// Replace each color of `from` by the color at the same index in `to` (palette swap).
+    /// Every pixel is matched against the original colors, so swaps can exchange colors.
+    pub fn swap(&mut self, from: &[u32], to: &[u32]) {
+        let pairs: Vec<([u8; 4], [u8; 4])> =
+            from.iter().zip(to).map(|(a, b)| (opaque(*a), opaque(*b))).collect();
+        for p in &mut self.px {
+            if let Some((_, t)) = pairs.iter().find(|(f, _)| f == p) {
+                *p = *t;
+            }
+        }
+    }
+
+    /// Snap every opaque pixel to the nearest color of `pal` (perceptual "redmean" distance).
+    pub fn quantize(&mut self, pal: &[u32]) {
+        if pal.is_empty() {
+            return;
+        }
+        let cols: Vec<[u8; 3]> = pal.iter().map(|c| unpack(*c)).collect();
+        for p in &mut self.px {
+            if p[3] == 0 {
+                continue;
+            }
+            let best = cols
+                .iter()
+                .min_by(|a, b| palette::distance(**a, [p[0], p[1], p[2]])
+                    .total_cmp(&palette::distance(**b, [p[0], p[1], p[2]])))
+                .copied()
+                .unwrap_or([p[0], p[1], p[2]]);
+            *p = [best[0], best[1], best[2], 255];
+        }
+    }
+
     /// Nearest-neighbor enlargement.
     pub fn zoom(&self, n: usize) -> Canvas {
         let n = n.max(1);
@@ -560,5 +597,20 @@ mod tests {
         c.set(0, 0, Paint::Flat(0x102030));
         let bytes = c.encode_png();
         assert_eq!(&bytes[1..4], b"PNG");
+    }
+
+    #[test]
+    fn swap_and_quantize() {
+        let mut c = Canvas::new(3, 1);
+        c.px = vec![[255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 0, 0]];
+        c.swap(&[0xff0000, 0x0000ff], &[0x0000ff, 0xff0000]);
+        assert_eq!(c.px[0], [0, 0, 255, 255]);
+        assert_eq!(c.px[1], [255, 0, 0, 255]);
+        let mut q = Canvas::new(1, 1);
+        q.px[0] = [250, 10, 70, 255];
+        q.quantize(&palette::PICO8);
+        assert_eq!(q.px[0], [255, 0, 77, 255]);
+        assert_eq!(palette::named("Sweetie-16").map(|p| p.len()), Some(16));
+        assert!(palette::gpl("x", &[0x123456]).contains(" 18  52  86\t123456"));
     }
 }

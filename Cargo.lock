@@ -226,6 +226,7 @@ version = "0.1.0"
 dependencies = [
  "geomeshy-core",
  "geomeshy-export",
+ "geomeshy-fx",
  "geomeshy-lang",
  "geomeshy-mcp",
  "geomeshy-mesh",
@@ -246,7 +247,15 @@ version = "0.1.0"
 dependencies = [
  "geomeshy-core",
  "geomeshy-mesh",
+ "geomeshy-rig",
  "serde_json",
+]
+
+[[package]]
+name = "geomeshy-fx"
+version = "0.1.0"
+dependencies = [
+ "geomeshy-sprite",
 ]
 
 [[package]]
@@ -254,8 +263,10 @@ name = "geomeshy-lang"
 version = "0.1.0"
 dependencies = [
  "geomeshy-core",
+ "geomeshy-fx",
  "geomeshy-mesh",
  "geomeshy-procedural",
+ "geomeshy-rig",
  "geomeshy-sdf",
  "geomeshy-sprite",
  "geomeshy-validation",
@@ -296,6 +307,14 @@ dependencies = [
  "geomeshy-mesh",
  "png",
  "serde_json",
+]
+
+[[package]]
+name = "geomeshy-rig"
+version = "0.1.0"
+dependencies = [
+ "geomeshy-core",
+ "geomeshy-mesh",
 ]
 
 [[package]]
@@ -496,6 +515,7 @@ dependencies = [
  "once_cell",
  "rhai_codegen",
  "serde",
+ "serde_json",
  "smallvec",
  "smartstring",
  "thin-vec",

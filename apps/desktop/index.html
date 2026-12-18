@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoMeshy Studio</title>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="cube" aria-hidden="true"></span>GeoMeshy Studio</div>
+    <button id="pasta" class="pasta" title="Escolher a pasta do projeto">Abrir pasta…</button>
+    <div class="arquivo-atual" id="atual"></div>
+    <div class="acoes">
+      <span class="estado" id="estado" aria-live="polite"></span>
+      <button id="btn-build" title="Ctrl+Enter">Gerar</button>
+      <button id="btn-export" class="primario" disabled>Exportar</button>
+    </div>
+    <div class="pulso" id="pulso" aria-hidden="true"></div>
+  </header>
+
+  <main class="area">
+    <nav class="arquivos" aria-label="Arquivos do projeto">
+      <div class="arquivos-topo">
+        <span>Scripts</span>
+        <button id="btn-novo" class="mini" disabled title="Criar um script novo">Novo</button>
+      </div>
+      <form id="novo" class="novo" hidden>
+        <input id="novo-nome" placeholder="pasta/nome" required />
+        <select id="novo-tipo">
+          <option value="model">Modelo 3D</option>
+          <option value="sprite">Sprite 2D</option>
+          <option value="fx">Partículas</option>
+        </select>
+        <div class="novo-botoes"><button type="submit" class="mini primario">Criar</button><button type="button" id="novo-cancelar" class="mini">Cancelar</button></div>
+      </form>
+      <ul id="lista"></ul>
+      <p class="vazio" id="lista-vazia">Abra uma pasta com scripts <code>.rhai</code> ou <code>.geo</code>. A pasta <code>examples</code> do GeoMeshy é um bom começo.</p>
+    </nav>
+
+    <section class="codigo">
+      <div id="editor" class="editor"></div>
+      <div id="mensagens" class="mensagens" role="status"></div>
+      <section class="assistente" id="assistente" aria-label="Assistente">
+        <div class="as-topo">
+          <button class="as-titulo" id="as-recolher" aria-expanded="true">Assistente</button>
+          <span class="as-status" id="as-status" aria-live="polite"></span>
+          <button class="mini" id="as-nova" title="Esquece a conversa deste arquivo">Nova conversa</button>
+          <button class="mini" id="as-cfg" aria-expanded="false" title="Chave da API, modelo e esforço">Configurar</button>
+        </div>
+        <form class="as-config" id="as-config" hidden>
+          <p class="as-cred" id="as-cred"></p>
+          <label>Chave da API <input type="password" id="as-chave" placeholder="sk-ant-… (fica no Gerenciador de Credenciais do Windows)" autocomplete="off" /></label>
+          <div class="as-linha">
+            <label>Modelo
+              <select id="as-modelo">
+                <option value="claude-opus-5-5">Claude Opus 5.5</option>
+                <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (mais barato)</option>
+                <option value="claude-haiku-5-5">Claude Haiku 5.5 (o mais barato)</option>
+                <option value="claude-fable-5-2">Claude Fable 5.2 (o mais capaz, mais caro)</option>
+              </select>
+            </label>
+            <label>Esforço
+              <select id="as-esforco">
+                <option value="low">Baixo</option>
+                <option value="medium">Médio</option>
+                <option value="high">Alto</option>
+                <option value="xhigh">Muito alto</option>
+              </select>
+            </label>
+            <button type="submit" class="mini primario">Salvar</button>
+            <button type="button" class="mini" id="as-apagar-chave">Apagar chave</button>
+          </div>
+        </form>
+        <div class="as-msgs" id="as-msgs">
+          <p class="dica as-vazio">Peça uma mudança no script aberto, por exemplo “deixa o slime mais achatado e com olhos maiores” ou “cria um efeito de cura com brilhos verdes subindo”. O assistente escreve o script, o app gera o resultado e ele confere a imagem antes de terminar.</p>
+        </div>
+        <form class="as-form" id="as-form">
+          <textarea id="as-texto" rows="2" placeholder="Peça uma mudança… (Enter envia, Shift+Enter quebra a linha)" aria-label="Pedido ao assistente"></textarea>
+          <button type="submit" class="primario" id="as-enviar">Enviar</button>
+          <button type="button" id="as-parar" hidden>Parar</button>
+        </form>
+      </section>
+    </section>
+
+    <section class="visual">
+      <div class="palco" id="palco">
+        <div id="v3d" class="v3d"></div>
+        <div id="v2d" class="v2d" hidden>
+          <div class="ferramentas barra" id="ferr2d">
+            <label>Zoom <input type="range" id="s-zoom" min="1" max="20" value="8" /></label>
+            <label class="chk"><input type="checkbox" id="s-grade" /> Grade</label>
+            <label class="chk" title="Mostra o quadro anterior (coral) e o próximo (azul) por baixo"><input type="checkbox" id="s-onion" /> Onion skin</label>
+            <label class="chk" title="Repete o quadro 3×3 para conferir se o tile emenda"><input type="checkbox" id="s-lado" /> Lado a lado</label>
+            <select id="s-fundo" title="Fundo">
+              <option value="xadrez">Xadrez</option>
+              <option value="#6b8e5a">Grama</option>
+              <option value="#232833">Escuro</option>
+              <option value="#f2efe6">Claro</option>
+            </select>
+            <span id="s-manual"><label title="Tamanho do quadro quando o script não usa anim() (0 = imagem inteira)">Quadro <input type="number" id="s-qw" min="0" value="0" /> × <input type="number" id="s-qh" min="0" value="0" /></label></span>
+          </div>
+          <div class="sprite-tela" id="sprite-tela" tabindex="0" aria-label="Sprite: setas trocam quadro e linha, espaço toca ou pausa"><canvas id="sprite-canvas"></canvas></div>
+          <div class="linha-tempo" id="linha-tempo">
+            <div class="lt-controles">
+              <button class="mini" id="lt-ant" title="Quadro anterior (←)" aria-label="Quadro anterior">◀</button>
+              <button class="mini" id="lt-tocar">Pausar</button>
+              <button class="mini" id="lt-prox" title="Próximo quadro (→)" aria-label="Próximo quadro">▶</button>
+              <span class="lt-contador" id="lt-contador"></span>
+              <label>FPS <input type="number" id="s-fps" min="1" max="60" value="8" /></label>
+              <span class="lt-linhas" id="lt-linhas"></span>
+              <span class="inspetor" id="inspetor" aria-live="off"></span>
+            </div>
+            <div class="lt-quadros" id="lt-quadros"></div>
+          </div>
+          <div class="sprite-faixa" id="sprite-faixa"></div>
+        </div>
+        <div class="palco-vazio" id="palco-vazio">O resultado do script aparece aqui.</div>
+        <div class="ferramentas" id="ferr3d">
+          <button class="mini" id="t-enquadrar">Enquadrar</button>
+          <label class="chk"><input type="checkbox" id="t-arame" /> Arame</label>
+          <label class="chk"><input type="checkbox" id="t-grade" checked /> Grade</label>
+          <span class="so-anim" hidden>
+            <label>Animação <select id="t-clip"></select></label>
+            <label class="chk"><input type="checkbox" id="t-ossos" /> Ossos</label>
+          </span>
+          <span class="so-fx">
+          </span>
+          <span class="so-tempo">
+            <label class="chk"><input type="checkbox" id="t-pausar" /> Pausar</label>
+            <label>Velocidade
+              <select id="t-vel"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option></select>
+            </label>
+          </span>
+        </div>
+        <div class="fx-modo" id="fx-modo" role="tablist" aria-label="Visualização do efeito">
+          <button role="tab" id="fx-3d" aria-selected="true">3D</button>
+          <button role="tab" id="fx-flip" aria-selected="false">Flipbook</button>
+        </div>
+
+      </div>
+      <div class="painel">
+        <section class="params">
+          <div class="painel-topo">
+            <h2>Parâmetros</h2>
+            <button class="mini" id="btn-gravar" disabled title="Escreve os valores dos sliders no script">Gravar no script</button>
+            <button class="mini" id="btn-reset" disabled>Restaurar</button>
+          </div>
+          <div id="params"><p class="dica">Constantes numéricas do topo do script (<code>const RAIO = 2.5;</code>) viram sliders aqui.</p></div>
+        </section>
+        <section class="relatorio">
+          <h2>Resultado</h2>
+          <div id="relatorio"><p class="dica">Nada gerado ainda.</p></div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

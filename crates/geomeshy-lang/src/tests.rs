@@ -221,3 +221,116 @@ fn sprite_sheet_erase_and_errors() {
     assert!(run_sprites("fn build() { 5 }", None).unwrap_err().contains("sprite"));
     assert!(run_sprites("let x = 1;", None).unwrap_err().contains("build"));
 }
+
+#[test]
+fn run_any_tells_models_from_sprites() {
+    let m = crate::run_any("fn build() { box(1, 1, 1) }", None, false, None).unwrap();
+    assert!(matches!(m, crate::Output::Model(_)));
+    let s = crate::run_any("fn build() { sprite(4, 4) }", None, false, None).unwrap();
+    assert!(matches!(s, crate::Output::Sprites(ref v) if v.len() == 1));
+    let e = crate::run_any("fn build() { 3 }", None, false, None).unwrap_err();
+    assert!(e.contains("must return"), "{e}");
+}
+
+#[test]
+fn particle_effects_from_scripts() {
+    let src = r#"
+        fn build() {
+            let t = sprite(4, 2);
+            t.rect(0, 0, 4, 2, 0xffffff);
+            let a = particles(#{ name: "a", amount: 12, lifetime: 0.5, spread: 30, velocity: [1, 2],
+                                 gravity: 9.8, color: [[0, 0xffc45c, 1], [1, 0xe86c4a, 0]],
+                                 size_curve: [[0, 1], [1, 0]], texture: t, frames: [2, 1],
+                                 blend: "add", shape: "sphere", radius: 0.2 });
+            effect("teste", [a, a.copy(#{ name: "b", lifetime: 0.25 })], #{ frames: 4, size: 32 })
+        }
+    "#;
+    let out = crate::run_any(src, None, false, None).unwrap();
+    let crate::Output::Effect(fx) = out else { panic!("not an effect") };
+    assert_eq!(fx.emitters.len(), 2);
+    assert_eq!(fx.emitters[0].frames, [2, 1]);
+    assert_eq!(fx.emitters[0].gravity, [0.0, -9.8, 0.0]);
+    assert!((fx.duration() - 0.5).abs() < 1e-9);
+    assert_eq!(fx.bake().w, 128);
+    // a bare list of particles is an effect too
+    let one = crate::run_any("fn build() { [particles()] }", None, false, None).unwrap();
+    assert!(matches!(one, crate::Output::Effect(_)));
+    let e = crate::run_any("fn build() { particles(#{ amout: 3 }) }", None, false, None).unwrap_err();
+    assert!(e.contains("unknown key `amout`"), "{e}");
+    let e = crate::run_any(
+        "fn build() { let t = sprite(5, 4); particles(#{ texture: t, frames: [2, 1] }) }",
+        None, false, None,
+    )
+    .unwrap_err();
+    assert!(e.contains("does not split"), "{e}");
+}
+
+#[test]
+fn animations_and_palettes() {
+    let src = r#"
+        fn quadro(i) { let s = sprite(8, 8); s.rect(i, 0, 2, 8, 0xff0000); s }
+        fn build() {
+            let andar = anim([[quadro(0), quadro(2), quadro(4)], [quadro(1), quadro(3), quadro(5)]],
+                             #{ fps: 10, repeat: true, rows: ["S", "N"] });
+            let folha = sheet([[quadro(0), quadro(1)]]).anim(#{ frame: 8, fps: 4, repeat: false });
+            let p = quadro(0);
+            p.quantize("pico8");
+            p.swap([0xff004d], [0x29adff]);
+            #{ andar: andar, folha: folha, icone: p }
+        }
+    "#;
+    let items = crate::run_sprite_items(src, None).unwrap();
+    let get = |n: &str| items.iter().find(|i| i.name == n).unwrap();
+    let a = get("andar").anim.clone().unwrap();
+    assert_eq!((a.frame, a.rows.len(), a.fps), ([8, 8], 2, 10.0));
+    assert_eq!(get("andar").canvas.w, 24);
+    assert!(!get("folha").anim.as_ref().unwrap().looped);
+    assert!(get("icone").anim.is_none());
+    assert_eq!(get("icone").canvas.colors(), vec![0x29adff]);
+    let e = crate::run_sprite_items("fn build() { sprite(10, 8).anim(#{ frame: 4 }) }", None).unwrap_err();
+    assert!(e.contains("does not split"), "{e}");
+    let e = crate::run_sprite_items("fn build() { let s = sprite(4, 4); s.quantize(\"nes\"); s }", None).unwrap_err();
+    assert!(e.contains("unknown palette"), "{e}");
+}
+
+#[test]
+fn api_signatures_cover_every_kind_of_asset() {
+    let api = crate::api_signatures().join("\n");
+    for f in ["sphere(", "join(", "sprite(", "anim(", "particles(", "effect(", "quantize("] {
+        assert!(api.contains(f), "missing {f}");
+    }
+    assert!(!api.contains("get$"));
+}
+
+#[test]
+fn rigged_models_from_scripts() {
+    let src = r#"
+        fn build() {
+            let corpo = join([box(0.2, 0.6, 0.2).move(0, 0.3, 0).named("perna"),
+                              box(0.05, 0.3, 0.05).move(0.1, 0.5, 0).named("espada")]);
+            let sk = skeleton();
+            sk.bone("quadril", "", [0, 0.6, 0]);
+            sk.bone("coxa_e", "quadril", [0.1, 0.55, 0]);
+            sk.bone("canela_e", "coxa_e", [0.1, 0.3, 0]);
+            sk.mirror_x("_e", "_d");
+            let andar = clip("andar", 1.0);
+            andar.rot("coxa_e", [[0, 20, 0, 0], [0.5, -20, 0, 0]]);
+            andar.pos("quadril", [[0, 0, 0, 0], [0.25, 0, 0.02, 0]]);
+            rig(corpo, sk, [andar, clip("parado", 2.0, false)], #{ bind: #{ espada: "canela_d" } })
+        }
+    "#;
+    let m = crate::run_model(src, None).unwrap();
+    let r = m.rig.expect("rig");
+    let names: Vec<&str> = r.skeleton.bones.iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(names, ["quadril", "coxa_e", "canela_e", "coxa_d", "canela_d"]);
+    assert_eq!(r.skeleton.bones[3].head.x, -0.1);
+    assert_eq!(r.skeleton.bones[3].parent, Some(0));
+    assert_eq!(r.skeleton.bones[4].parent, Some(3));
+    assert_eq!(r.clips.len(), 2);
+    assert!(!r.clips[1].looped);
+    assert_eq!(r.bind, vec![("espada".to_string(), 4)]);
+    let any = crate::run_any(src, None, false, None).unwrap();
+    assert!(matches!(any, crate::Output::Model(ref m) if m.rig.is_some()));
+    let e = crate::run_model("fn build() { let s = skeleton(); s.bone(\"a\", \"\", [0,0,0]); let c = clip(\"x\", 1.0); c.rot(\"b\", [[0,0,0,0]]); rig(box(1,1,1), s, [c]) }", None).unwrap_err();
+    assert!(e.contains("no bone named `b`"), "{e}");
+}

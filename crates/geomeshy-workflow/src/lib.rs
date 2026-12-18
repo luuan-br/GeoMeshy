@@ -59,7 +59,9 @@ pub fn write_outputs(
     std::fs::create_dir_all(out).map_err(io(out))?;
     let m = &model.mesh;
     let meta = &model.meta;
-    let glb = if meta.materials.is_some() || meta.rig.is_some() {
+    let glb = if let Some(r) = &model.rig {
+        Some(geomeshy_export::to_glb_skinned(m, r))
+    } else if meta.materials.is_some() || meta.rig.is_some() {
         Some(
             geomeshy_export::enrich_glb(m, meta.materials.as_ref(), meta.rig.as_ref())
                 .map_err(|e| e.to_string())?,
@@ -95,6 +97,9 @@ pub fn write_outputs(
     sheet(m, &so)?
         .save(&file("png"))
         .map_err(io(&file("png")))?;
+    if let Some(img) = anim_sheet(model, style, 6) {
+        img.save(&out.join(format!("{name}_anim.png"))).map_err(io(&out.join(format!("{name}_anim.png"))))?;
+    }
 
     let mut rep = check::report(m, meta.expect.as_ref())?;
     if let Some(extra) = &model.extra {
@@ -152,6 +157,49 @@ pub fn write_outputs(
     rep["build_seconds"] = json!((build_seconds * 100.0).round() / 100.0);
     write_json(&file("json"), &rep)?;
     Ok((model.clone(), rep))
+}
+
+/// One row per animation clip with `frames` poses at the three-quarter view, all at the same
+/// scale, labeled with the clip and the time. `None` for a model without a rig or clips.
+pub fn anim_sheet(model: &Model, style: Style, frames: usize) -> Option<geomeshy_render::Image> {
+    let rig = model.rig.as_ref()?;
+    if rig.clips.is_empty() {
+        return None;
+    }
+    let (lo, hi) = model.mesh.bounds();
+    let size = hi - lo;
+    let center = (lo + hi) * 0.5;
+    let half = (size.y.max(size.x).max(size.z) * 0.5 * 1.35).max(1e-3);
+    let frames = frames.clamp(1, 12);
+    let mut rows = vec![];
+    for (ci, c) in rig.clips.iter().take(6).enumerate() {
+        let n = if c.looped { frames } else { frames.max(2) - 1 };
+        let mut imgs = vec![];
+        let mut labels = vec![];
+        for k in 0..frames {
+            let t = c.length * k as f64 / n as f64;
+            let posed = rig.pose(&model.mesh, ci, t.min(c.length));
+            let o = geomeshy_render::RenderOptions {
+                view: geomeshy_render::view_angles("three_quarter").unwrap_or((35.0, -15.0)),
+                size: (200, 240),
+                frame: Some((center, half)),
+                style,
+                ..Default::default()
+            };
+            imgs.push(geomeshy_render::render(&posed, &o));
+            labels.push(format!("{} {:.2}s", c.name, t.min(c.length)));
+        }
+        rows.push(geomeshy_render::strip(&imgs, &labels, 240));
+    }
+    let w = rows.iter().map(|r| r.w).max()?;
+    let h: usize = rows.iter().map(|r| r.h).sum();
+    let mut out = geomeshy_render::Image::new(w, h, [0.14, 0.13, 0.11]);
+    let mut y = 0;
+    for r in &rows {
+        out.paste(r, 0, y as i64);
+        y += r.h;
+    }
+    Some(out)
 }
 
 /// Pretty JSON with a trailing newline, written atomically.

@@ -35,10 +35,15 @@ use geomeshy_mesh::Mesh;
 
 mod api;
 mod declarative;
+mod fx_api;
+mod params;
+mod rig_api;
 mod sprite_api;
 
 pub use api::register;
-pub use geomeshy_sprite::Canvas;
+pub use params::{apply_params, params, Param};
+pub use geomeshy_fx::Effect;
+pub use geomeshy_sprite::{Canvas, SpriteItem};
 
 /// Everything a model file declares.
 #[derive(Clone, Debug, Default)]
@@ -62,6 +67,8 @@ pub struct Model {
     pub lods: Vec<(String, Mesh)>,
     pub collision: Option<Mesh>,
     pub extra: Option<Value>,
+    /// Skeleton, skin weights and animations, when `build()` returned `rig(...)`.
+    pub rig: Option<geomeshy_rig::Rig>,
 }
 
 /// A fully configured sandboxed engine. `base` is the folder imports resolve from.
@@ -101,6 +108,8 @@ pub fn engine_limited(base: Option<&Path>, limit: Option<Duration>) -> Engine {
     e.on_debug(|s, _, pos| eprintln!("[debug {pos}] {s}"));
     register(&mut e);
     sprite_api::register(&mut e);
+    fx_api::register(&mut e);
+    rig_api::register(&mut e);
     e
 }
 
@@ -195,6 +204,49 @@ pub fn load_model_limited(path: &Path, limit: Option<Duration>) -> Result<Model,
     run_model_limited(&src, Some(&dir), limit).map_err(|e| located(path, e))
 }
 
+/// Signatures of every function and method scripts can call (GeoMeshy's own API, without
+/// Rhai's standard library), sorted. Used to tell an assistant what exists.
+pub fn api_signatures() -> Vec<String> {
+    let mut v: Vec<String> = engine(None)
+        .gen_fn_signatures(false)
+        .into_iter()
+        .filter(|s| !s.starts_with("get$") && !s.starts_with("set$") && !s.contains("to_debug"))
+        .map(|s| tidy_signature(&s))
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// `move(_: &mut Mesh, _: types::dynamic::Dynamic) -> core::result::Result<geomeshy_mesh::Mesh, ...>`
+/// becomes `move(&mut Mesh, any) -> Mesh`.
+fn tidy_signature(s: &str) -> String {
+    let Some(open) = s.find('(') else { return s.to_string() };
+    let (name, rest) = s.split_at(open);
+    let rest = rest
+        .replace(",alloc::boxed::Box<rhai::types::error::EvalAltResult>>", "")
+        .replace("core::result::Result<", "")
+        .replace("types::dynamic::Dynamic", "any")
+        .replace("_: ", "");
+    // keep only the last segment of paths such as geomeshy_mesh::Mesh
+    let mut out = String::new();
+    let mut word = String::new();
+    let flush = |w: &mut String, out: &mut String| {
+        out.push_str(w.rsplit("::").next().unwrap_or(w));
+        w.clear();
+    };
+    for c in rest.chars() {
+        if c.is_alphanumeric() || c == '_' || c == ':' {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut word, &mut out);
+    format!("{name}{out}")
+}
+
 /// Build a model from source. `base` is the folder for `import`; `None` disables imports.
 pub fn run_model(src: &str, base: Option<&Path>) -> Result<Model, String> {
     run_model_limited(src, base, None)
@@ -212,17 +264,30 @@ pub fn run_model_limited(
     }
     let mut scope = Scope::new();
     e.run_ast_with_scope(&mut scope, &ast).map_err(fmt_err)?;
-    let meta = read_meta(&scope)?;
+    let out = e.call_fn::<Dynamic>(&mut scope, &ast, "build", ()).map_err(fmt_err)?;
+    if let Some(r) = out.clone().try_cast::<rig_api::Rigged>() {
+        return finish_model(&e, &ast, &mut scope, r.mesh, Some(r.rig));
+    }
+    let mesh = out.try_cast::<Mesh>().ok_or("build() must return a mesh")?;
+    finish_model(&e, &ast, &mut scope, mesh, None)
+}
+
+/// Read the metadata and the optional entry points of a script whose `build()` already ran.
+fn finish_model(
+    e: &Engine,
+    ast: &AST,
+    scope: &mut Scope,
+    mesh: Mesh,
+    rig: Option<geomeshy_rig::Rig>,
+) -> Result<Model, String> {
+    let meta = read_meta(scope)?;
     let call = |scope: &mut Scope, name: &str, args: Vec<Dynamic>| -> Result<Dynamic, String> {
-        e.call_fn::<Dynamic>(scope, &ast, name, args)
+        e.call_fn::<Dynamic>(scope, ast, name, args)
             .map_err(fmt_err)
     };
-    let mesh = call(&mut scope, "build", vec![])?
-        .try_cast::<Mesh>()
-        .ok_or("build() must return a mesh")?;
     let mut lods = Vec::new();
-    if has_fn(&ast, "build_lods", 0) {
-        let m = call(&mut scope, "build_lods", vec![])?
+    if has_fn(ast, "build_lods", 0) {
+        let m = call(scope, "build_lods", vec![])?
             .try_cast::<rhai::Map>()
             .ok_or("build_lods() must return a map: level -> mesh")?;
         for (k, v) in m {
@@ -238,18 +303,18 @@ pub fn run_model_limited(
         }
         lods.sort_by_key(|(l, _)| l.parse::<u64>().unwrap_or(u64::MAX));
     }
-    let collision = if has_fn(&ast, "build_collision", 0) {
+    let collision = if has_fn(ast, "build_collision", 0) {
         Some(
-            call(&mut scope, "build_collision", vec![])?
+            call(scope, "build_collision", vec![])?
                 .try_cast::<Mesh>()
                 .ok_or("build_collision() must return a mesh")?,
         )
     } else {
         None
     };
-    let extra = if has_fn(&ast, "extra_checks", 1) {
+    let extra = if has_fn(ast, "extra_checks", 1) {
         Some(to_json(&call(
-            &mut scope,
+            scope,
             "extra_checks",
             vec![Dynamic::from(mesh.clone())],
         )?)?)
@@ -262,22 +327,71 @@ pub fn run_model_limited(
         lods,
         collision,
         extra,
+        rig,
     })
 }
 
-/// Build the pixel sprites of a `.rhai` file: `fn build()` returns a sprite, a list of sprites
-/// or a map name -> sprite. Names are empty for a single sprite and `00`, `01`... for a list.
-pub fn load_sprites(path: &Path) -> Result<Vec<(String, Canvas)>, String> {
+/// What a script produced: a 3D model, pixel sprites or a particle effect. Decided by the
+/// value `build()` returns.
+#[derive(Clone, Debug)]
+pub enum Output {
+    Model(Box<Model>),
+    Sprites(Vec<SpriteItem>),
+    Effect(Box<Effect>),
+}
+
+/// Run a `.rhai` or `.geo` source and return whatever it builds, without knowing the kind
+/// in advance (used by the desktop app). `base` is the folder imports resolve from.
+pub fn run_any(
+    src: &str,
+    base: Option<&Path>,
+    geo: bool,
+    limit: Option<Duration>,
+) -> Result<Output, String> {
+    if geo {
+        return declarative::run(src).map(|m| Output::Model(Box::new(m)));
+    }
+    let e = engine_limited(base, limit);
+    let ast = e.compile(src).map_err(|err| err.to_string())?;
+    if !has_fn(&ast, "build", 0) {
+        return Err("the script must define fn build()".into());
+    }
+    let mut scope = Scope::new();
+    e.run_ast_with_scope(&mut scope, &ast).map_err(fmt_err)?;
+    let out = e
+        .call_fn::<Dynamic>(&mut scope, &ast, "build", ())
+        .map_err(fmt_err)?;
+    if out.is::<Mesh>() {
+        let mesh = out.cast::<Mesh>();
+        return finish_model(&e, &ast, &mut scope, mesh, None).map(|m| Output::Model(Box::new(m)));
+    }
+    if let Some(r) = out.clone().try_cast::<rig_api::Rigged>() {
+        return finish_model(&e, &ast, &mut scope, r.mesh, Some(r.rig)).map(|m| Output::Model(Box::new(m)));
+    }
+    if let Some(fx) = fx_api::collect(&out, "fx") {
+        return fx.map(|f| Output::Effect(Box::new(f)));
+    }
+    sprite_api::collect(out).map(Output::Sprites).map_err(|_| {
+        "build() must return a mesh, rig(...), sprites (one, a list or a map name -> sprite) \
+         or particles (particles(...), a list of them or effect(...))"
+            .into()
+    })
+}
+
+/// Build the pixel sprites of a `.rhai` file: `fn build()` returns a sprite or `anim(...)`, a
+/// list of them or a map name -> sprite. Names are empty for a single sprite and `00`, `01`...
+/// for a list.
+pub fn load_sprite_items(path: &Path) -> Result<Vec<SpriteItem>, String> {
     let src = std::fs::read_to_string(path).map_err(|e| located(path, e))?;
     let dir = match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
         _ => PathBuf::from("."),
     };
-    run_sprites(&src, Some(&dir)).map_err(|e| located(path, e))
+    run_sprite_items(&src, Some(&dir)).map_err(|e| located(path, e))
 }
 
-/// Sprites from source, like [`load_sprites`] without a file.
-pub fn run_sprites(src: &str, base: Option<&Path>) -> Result<Vec<(String, Canvas)>, String> {
+/// Sprites from source, like [`load_sprite_items`] without a file.
+pub fn run_sprite_items(src: &str, base: Option<&Path>) -> Result<Vec<SpriteItem>, String> {
     let e = engine_limited(base, Some(Duration::from_secs(120)));
     let ast = e.compile(src).map_err(|err| err.to_string())?;
     if !has_fn(&ast, "build", 0) {
@@ -289,6 +403,34 @@ pub fn run_sprites(src: &str, base: Option<&Path>) -> Result<Vec<(String, Canvas
         .call_fn::<Dynamic>(&mut scope, &ast, "build", ())
         .map_err(fmt_err)?;
     sprite_api::collect(out)
+}
+
+/// Sprites as `(name, canvas)` pairs (animation data dropped).
+pub fn load_sprites(path: &Path) -> Result<Vec<(String, Canvas)>, String> {
+    Ok(load_sprite_items(path)?.into_iter().map(|i| (i.name, i.canvas)).collect())
+}
+
+/// Sprites from source as `(name, canvas)` pairs.
+pub fn run_sprites(src: &str, base: Option<&Path>) -> Result<Vec<(String, Canvas)>, String> {
+    Ok(run_sprite_items(src, base)?.into_iter().map(|i| (i.name, i.canvas)).collect())
+}
+
+/// Build the particle effect of a `.rhai` file; it is named after the file.
+pub fn load_effect(path: &Path) -> Result<Effect, String> {
+    let src = std::fs::read_to_string(path).map_err(|e| located(path, e))?;
+    let dir = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    match run_any(&src, Some(&dir), false, Some(Duration::from_secs(120))).map_err(|e| located(path, e))? {
+        Output::Effect(mut fx) => {
+            if fx.name == "fx" {
+                fx.name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            }
+            Ok(*fx)
+        }
+        _ => Err(format!("{}: build() must return particles or an effect", path.display())),
+    }
 }
 
 /// Evaluate an expression or script and return the mesh it produces (for quick
