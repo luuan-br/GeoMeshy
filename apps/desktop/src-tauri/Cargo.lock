@@ -1270,6 +1270,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "geomeshy-mcp"
+version = "0.1.0"
+dependencies = [
+ "geomeshy-export",
+ "geomeshy-lang",
+ "geomeshy-workflow",
+ "serde_json",
+]
+
+[[package]]
 name = "geomeshy-mesh"
 version = "0.1.0"
 dependencies = [
@@ -1327,6 +1337,7 @@ dependencies = [
  "geomeshy-export",
  "geomeshy-fx",
  "geomeshy-lang",
+ "geomeshy-mcp",
  "geomeshy-mesh",
  "geomeshy-render",
  "geomeshy-sprite",

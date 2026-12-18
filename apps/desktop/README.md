@@ -40,6 +40,19 @@ em pixel art com animação de folha ou efeito de partículas (prévia 3D e flip
 - **Exportar** sprites grava também a paleta (`.gpl` e `.png`), um JSON e, para animações, o
   `SpriteFrames` (`.tres`) da Godot.
 
+## Usar por MCP
+
+O app instalado também é um servidor MCP (o mesmo do CLI `geomeshy mcp`):
+
+```
+"%LOCALAPPDATA%\GeoMeshy Studio\geomeshy-studio.exe" mcp --workspace <pasta> [--allow-build]
+```
+
+Com esse argumento ele não abre janela: conversa por stdio. O botão **Usar com MCP** mostra os
+comandos prontos para a pasta aberta (Claude Code e Claude Desktop). As ferramentas leem e escrevem
+scripts, geram o resultado com imagem e exportam; veja `docs/agent-pipeline.md`. Se o script estiver
+aberto no app, ele recarrega quando o cliente MCP o muda.
+
 ## Desenvolver
 
 Requer Rust stable, Node 20+ e WebView2 (já vem no Windows 11).

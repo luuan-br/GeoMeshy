@@ -9,6 +9,7 @@
   <header class="top">
     <div class="brand"><span class="cube" aria-hidden="true"></span>GeoMeshy Studio</div>
     <button id="pasta" class="pasta" title="Escolher a pasta do projeto">Abrir pasta…</button>
+    <button id="btn-mcp" class="mini" title="Comandos para usar esta pasta por MCP (Claude Code, Claude Desktop)">Usar com MCP</button>
     <div class="arquivo-atual" id="atual"></div>
     <div class="acoes">
       <span class="estado" id="estado" aria-live="polite"></span>
@@ -154,6 +155,21 @@
       </div>
     </section>
   </main>
+  <dialog id="mcp" class="mcp" aria-labelledby="mcp-titulo">
+    <h2 id="mcp-titulo">Usar o GeoMeshy por MCP</h2>
+    <p>Este app também é um servidor MCP: um cliente como o Claude Code pode ler e escrever os scripts
+      desta pasta, gerar o resultado (e ver a imagem) e exportar. Se o script estiver aberto aqui,
+      o app recarrega sozinho quando ele muda.</p>
+    <h3>Claude Code</h3>
+    <p class="dica">Rode num terminal, na pasta do projeto em que você vai conversar com o Claude:</p>
+    <div class="mcp-codigo"><pre id="mcp-cc"></pre><button class="mini" data-copiar="mcp-cc">Copiar</button></div>
+    <h3>Claude Desktop</h3>
+    <p class="dica">Acrescente ao arquivo <code>claude_desktop_config.json</code> (Configurações → Desenvolvedor → Editar configuração):</p>
+    <div class="mcp-codigo"><pre id="mcp-cd"></pre><button class="mini" data-copiar="mcp-cd">Copiar</button></div>
+    <p class="dica"><code>--allow-build</code> deixa o cliente escrever scripts, gerar e exportar nesta pasta.
+      Os scripts rodam com as permissões do seu usuário: use só em pastas suas.</p>
+    <form method="dialog"><button class="primario">Fechar</button></form>
+  </dialog>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

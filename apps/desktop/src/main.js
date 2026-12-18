@@ -276,6 +276,22 @@ setInterval(async () => {
   gerar();
 }, 1200);
 
+// ---------- MCP ----------
+$("btn-mcp").onclick = async () => {
+  if (!st.dir) return mensagem("Abra uma pasta primeiro: ela será a área de trabalho do MCP.", "erro");
+  const c = await invoke("mcp_comando", { dir: st.dir });
+  $("mcp-cc").textContent = c.claude_code;
+  $("mcp-cd").textContent = c.claude_desktop;
+  $("mcp").showModal();
+};
+for (const b of document.querySelectorAll("[data-copiar]")) {
+  b.onclick = async () => {
+    try { await navigator.clipboard.writeText($(b.dataset.copiar).textContent); b.textContent = "Copiado"; }
+    catch { b.textContent = "Selecione e copie"; }
+    setTimeout(() => (b.textContent = "Copiar"), 1500);
+  };
+}
+
 // ---------- novo script ----------
 $("btn-novo").onclick = () => { $("novo").hidden = false; $("novo-nome").focus(); };
 $("novo-cancelar").onclick = () => { $("novo").hidden = true; };

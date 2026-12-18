@@ -252,7 +252,62 @@ fn start_arg() -> Option<Value> {
     Some(json!({ "dir": dir, "file": s }))
 }
 
-fn main() {
+/// `geomeshy-studio mcp --workspace <pasta> [--allow-build]`: serve o MCP do GeoMeshy por stdio
+/// (o mesmo servidor do CLI) em vez de abrir a janela.
+fn modo_mcp(args: &[String]) -> std::process::ExitCode {
+    let mut ws = None;
+    let mut allow = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--workspace" => {
+                ws = args.get(i + 1).cloned();
+                i += 1;
+            }
+            "--allow-build" => allow = true,
+            other => {
+                eprintln!("mcp: opção desconhecida {other}; use --workspace <pasta> [--allow-build]");
+                return std::process::ExitCode::from(2);
+            }
+        }
+        i += 1;
+    }
+    let Some(ws) = ws else {
+        eprintln!("mcp: informe --workspace <pasta>");
+        return std::process::ExitCode::from(2);
+    };
+    let srv = match geomeshy_mcp::Server::new(Path::new(&ws), allow) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("mcp: {e}");
+            return std::process::ExitCode::from(2);
+        }
+    };
+    match srv.serve(std::io::stdin().lock(), std::io::stdout().lock()) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("mcp: {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+/// Comandos prontos para registrar o MCP com a pasta `dir` como área de trabalho.
+#[tauri::command]
+fn mcp_comando(dir: String) -> Result<Value, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = exe.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    let args = ["mcp", "--workspace", dir.as_str(), "--allow-build"];
+    let claude_code = format!("claude mcp add geomeshy -- \"{exe}\" mcp --workspace \"{dir}\" --allow-build");
+    let desktop = json!({ "mcpServers": { "geomeshy": { "command": exe, "args": args } } });
+    Ok(json!({ "exe": exe, "claude_code": claude_code, "claude_desktop": serde_json::to_string_pretty(&desktop).unwrap_or_default() }))
+}
+
+fn main() -> std::process::ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("mcp") {
+        return modo_mcp(&args[2..]);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Mutex::new(Ultimo::default()))
@@ -260,8 +315,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_dir, read_text, write_text, mtime, params, apply_params, build, last_glb, last_png, last_fx,
             export, reveal, start_arg, ia::ia_config, ia::ia_salvar_config, ia::ia_salvar_chave,
-            ia::ia_limpar, ia::ia_parar, ia::ia_pedir
+            ia::ia_limpar, ia::ia_parar, ia::ia_pedir, mcp_comando
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o GeoMeshy Studio");
+    std::process::ExitCode::SUCCESS
 }

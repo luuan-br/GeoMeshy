@@ -24,6 +24,7 @@ geomeshy-workflow = { path = "../../../crates/geomeshy-workflow" }
 geomeshy-fx = { path = "../../../crates/geomeshy-fx" }
 geomeshy-sprite = { path = "../../../crates/geomeshy-sprite" }
 geomeshy-render = { path = "../../../crates/geomeshy-render" }
+geomeshy-mcp = { path = "../../../crates/geomeshy-mcp" }
 anthropic = { version = "0.2.0", features = ["schemars"] }
 schemars = "1.2.3"
 tokio = { version = "1.54.2", features = ["rt"] }

@@ -61,6 +61,10 @@ Launch the local stdio server with:
 geomeshy mcp --workspace /absolute/path/to/workspace [--allow-build]
 ```
 
+The installed GeoMeshy Studio app serves the same tools without Rust or a build:
+`geomeshy-studio.exe mcp --workspace <dir> [--allow-build]` (its **Usar com MCP** button prints the
+commands for the open folder).
+
 For example, to add it to Claude Code (use a release build: `cargo build --release -p geomeshy-cli`):
 
 ```bash
