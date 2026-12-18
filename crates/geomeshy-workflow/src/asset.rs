@@ -35,6 +35,15 @@ fn style_of(m: &geomeshy_lang::Model) -> Style {
     m.meta.style.as_deref().and_then(Style::parse).unwrap_or(Style::Studio)
 }
 
+/// True for a model without triangles or an effect without emitters (a script just started).
+pub fn is_empty(out: &Output) -> bool {
+    match out {
+        Output::Model(m) => m.mesh.is_empty(),
+        Output::Effect(fx) => fx.emitters.is_empty(),
+        Output::Sprites(list) => list.is_empty(),
+    }
+}
+
 /// "model", "animated model", "sprites" or "particles".
 pub fn kind(out: &Output) -> &'static str {
     match out {
@@ -48,6 +57,9 @@ pub fn kind(out: &Output) -> &'static str {
 /// A PNG to look at: views of a model, one row of poses per clip of an animated model, the
 /// sprites zoomed on green, or the particle flipbook zoomed on dark.
 pub fn preview_png(out: &Output) -> Option<Vec<u8>> {
+    if is_empty(out) {
+        return None;
+    }
     match out {
         Output::Model(m) if m.rig.as_ref().is_some_and(|r| !r.clips.is_empty()) => {
             crate::anim_sheet(m, style_of(m), 5).map(|i| i.encode_png())
@@ -89,6 +101,9 @@ pub fn preview_png(out: &Output) -> Option<Vec<u8>> {
 
 /// One paragraph describing what was built (measurements, frames, clips).
 pub fn summary(out: &Output, secs: f64) -> String {
+    if is_empty(out) {
+        return format!("The script ran in {secs:.2}s and builds an empty {} (nothing to show yet).", kind(out));
+    }
     match out {
         Output::Model(m) => {
             let rep = geomeshy_validation::check::report(&m.mesh, m.meta.expect.as_ref())
@@ -141,6 +156,9 @@ pub fn export(path: &Path, out: Output, secs: f64, zoom: usize) -> Result<(PathB
     let stem = crate::stem(path);
     let dir = crate::default_out(path);
     let mut files = vec![];
+    if is_empty(&out) {
+        return Err("nothing to export: the script builds an empty result".into());
+    }
     match out {
         Output::Model(mut m) => {
             if m.mesh.name.is_empty() {

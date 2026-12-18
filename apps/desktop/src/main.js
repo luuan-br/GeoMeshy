@@ -1,11 +1,11 @@
-// GeoMeshy Studio: lista de scripts, editor, geração ao vivo e exportação.
+// GeoMeshy Studio: abas de scripts, editor, geração ao vivo e exportação.
 import "./style.css";
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open, save, ask } from "@tauri-apps/plugin-dialog";
 import { EditorView, basicSetup } from "codemirror";
-import { keymap } from "@codemirror/view";
-import { StateEffect, StateField } from "@codemirror/state";
-import { Decoration } from "@codemirror/view";
+import { keymap, Decoration } from "@codemirror/view";
+import { EditorState, StateEffect, StateField } from "@codemirror/state";
 import { rust } from "@codemirror/lang-rust";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { criarViewer } from "./viewer3d.js";
@@ -14,22 +14,35 @@ import { criarAssistente } from "./assistente.js";
 import modeloTpl from "./modelos/modelo.rhai?raw";
 import spriteTpl from "./modelos/sprite.rhai?raw";
 import fxTpl from "./modelos/fx.rhai?raw";
+import modeloVazio from "./modelos/vazio/modelo.rhai?raw";
+import spriteVazio from "./modelos/vazio/sprite.rhai?raw";
+import fxVazio from "./modelos/vazio/fx.rhai?raw";
 
 const $ = (id) => document.getElementById(id);
+const MODELOS = {
+  model: { vazio: modeloVazio, exemplo: modeloTpl, nome: "modelo" },
+  sprite: { vazio: spriteVazio, exemplo: spriteTpl, nome: "sprite" },
+  fx: { vazio: fxVazio, exemplo: fxTpl, nome: "efeito" },
+};
+const FILTROS = [{ name: "Scripts do GeoMeshy", extensions: ["rhai", "geo"] }];
+
 const st = {
   dir: localStorage.getItem("pasta") || "",
   arquivos: [],
-  path: "",
-  salvo: "",       // texto em disco (com \n)
-  crlf: false,     // o arquivo usa \r\n: mantém ao salvar
-  mtime: 0,
-  params: [],      // do script
-  valores: {},     // sliders mexidos: nome -> valor
+  path: "",        // caminho usado para gerar (o da aba; para aba nova, um caminho na pasta)
   gerando: false,
   pendente: false,
   ultimo: null,    // tipo do último resultado
   arquivoDoUltimo: "",
 };
+
+// Cada aba: { id, path (null = ainda não salva), nome, state (do editor, com o histórico de
+// desfazer), salvo (texto em disco), crlf, mtime, valores (sliders), params }.
+let abas = [];
+let ativa = -1;
+let seq = 1;
+const aba = () => abas[ativa];
+const normal = (p) => (p || "").replace(/\\/g, "/").toLowerCase();
 
 // ---------- editor ----------
 const marcarErro = StateEffect.define();
@@ -51,28 +64,29 @@ const linhaErro = StateField.define({
 });
 
 let timerEdicao = null;
-const editor = new EditorView({
-  parent: $("editor"),
-  extensions: [
-    basicSetup,
-    rust(),
-    oneDark,
-    linhaErro,
-    EditorView.theme({ "&": { backgroundColor: "#232833" }, ".cm-gutters": { backgroundColor: "#232833" } }),
-    keymap.of([
-      { key: "Mod-s", run: () => { salvar(); return true; } },
-      { key: "Mod-Enter", run: () => { gerar(); return true; } },
-    ]),
-    EditorView.updateListener.of((u) => {
-      if (!u.docChanged || carregando) return;
-      atualizarTitulo();
-      clearTimeout(timerEdicao);
-      timerEdicao = setTimeout(async () => { await lerParams(); gerar(); }, 650);
-    }),
-  ],
-});
 let carregando = false;
+const extensoes = [
+  basicSetup,
+  rust(),
+  oneDark,
+  linhaErro,
+  EditorView.theme({ "&": { backgroundColor: "#232833" }, ".cm-gutters": { backgroundColor: "#232833" } }),
+  keymap.of([
+    { key: "Mod-s", run: () => { salvar(); return true; } },
+    { key: "Mod-Shift-s", run: () => { salvarComo(); return true; } },
+    { key: "Mod-Enter", run: () => { gerar(); return true; } },
+  ]),
+  EditorView.updateListener.of((u) => {
+    if (!u.docChanged || carregando || !aba()) return;
+    atualizarTitulo();
+    desenharAbas();
+    clearTimeout(timerEdicao);
+    timerEdicao = setTimeout(async () => { await lerParams(); gerar(); }, 650);
+  }),
+];
+const editor = new EditorView({ parent: $("editor"), state: EditorState.create({ doc: "", extensions: extensoes }) });
 const texto = () => editor.state.doc.toString();
+const sujo = (a) => !!a && (a === aba() ? texto() : a.state.doc.toString()) !== a.salvo;
 function porTexto(t) {
   carregando = true;
   editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: t } });
@@ -125,10 +139,12 @@ function escolherVistaFx(v) {
 $("fx-3d").onclick = () => escolherVistaFx("3d");
 $("fx-flip").onclick = () => escolherVistaFx("flip");
 
-function modoPalco(tipo) {
+const AVISO_PALCO = "O resultado do script aparece aqui.";
+function modoPalco(tipo, aviso = AVISO_PALCO) {
   const e3d = tipo === "model" || (tipo === "fx" && vistaFx === "3d");
   const e2d = tipo === "sprites" || (tipo === "fx" && vistaFx === "flip");
   $("palco-vazio").hidden = !!tipo;
+  $("palco-vazio").textContent = aviso;
   $("v3d").style.visibility = e3d ? "visible" : "hidden";
   $("v2d").hidden = !e2d;
   $("ferr3d").hidden = !e3d;
@@ -151,22 +167,20 @@ modoPalco(null);
 
 // ---------- assistente ----------
 const assistente = criarAssistente({
-  contexto: () => ({
-    path: st.path,
-    nome: st.arquivos.find((a) => a.path === st.path)?.rel || st.path.split(/[\\/]/).pop() || "",
-    src: texto(),
-  }),
+  contexto: () => ({ path: st.path, nome: nomeExibido(aba()), src: aba() ? texto() : "" }),
   // nova versão escrita pelo assistente: entra no editor como uma edição (Ctrl+Z desfaz)
   aplicarScript: async (script) => {
+    if (!aba()) return;
     editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: script } });
     clearTimeout(timerEdicao);
     atualizarTitulo();
+    desenharAbas();
     await lerParams();
     gerar();
   },
 });
 
-// ---------- arquivos ----------
+// ---------- pasta ----------
 async function escolherPasta() {
   const d = await open({ directory: true, defaultPath: st.dir || undefined, title: "Pasta do projeto" });
   if (!d) return;
@@ -179,8 +193,7 @@ $("pasta").onclick = escolherPasta;
 async function listar() {
   $("pasta").textContent = st.dir ? st.dir.split(/[\\/]/).pop() : "Abrir pasta…";
   $("pasta").title = st.dir || "Escolher a pasta do projeto";
-  $("btn-novo").disabled = !st.dir;
-  if (!st.dir) return;
+  if (!st.dir) { st.arquivos = []; desenharLista(); return; }
   try {
     st.arquivos = await invoke("list_dir", { dir: st.dir });
   } catch (e) {
@@ -195,6 +208,7 @@ function desenharLista() {
   ul.innerHTML = "";
   $("lista-vazia").hidden = st.arquivos.length > 0;
   let grupo = null;
+  const atual = normal(aba()?.path);
   for (const a of st.arquivos) {
     const partes = a.rel.split("/");
     const nome = partes.pop();
@@ -213,68 +227,269 @@ function desenharLista() {
     const ponto = nome.lastIndexOf(".");
     b.innerHTML = `${esc(nome.slice(0, ponto))}<span class="ext">${esc(nome.slice(ponto))}</span>`;
     b.title = a.rel;
-    b.className = a.path === st.path ? "atual" : "";
-    b.onclick = () => abrir(a.path);
+    b.className = normal(a.path) === atual ? "atual" : "";
+    b.onclick = () => abrirArquivo(a.path);
     li.appendChild(b);
     ul.appendChild(li);
   }
 }
 
-async function abrir(path) {
-  if (st.path && texto() !== st.salvo && !confirm("O script atual tem mudanças não salvas. Descartar?")) return;
+// ---------- abas ----------
+function nomeExibido(a) {
+  if (!a) return "";
+  if (!a.path) return a.nome;
+  return st.arquivos.find((x) => normal(x.path) === normal(a.path))?.rel || a.nome;
+}
+
+// caminho para gerar: o arquivo, ou para uma aba nova um caminho (que não existe) na pasta,
+// para os imports funcionarem a partir dela
+function caminhoDe(a) {
+  if (!a) return "";
+  if (a.path) return a.path;
+  return (st.dir ? st.dir.replace(/[\\/]$/, "") + "/" : "") + a.nome;
+}
+
+function criarAba({ path, nome, conteudo, salvo, crlf = false, mtime = 0 }) {
+  return {
+    id: seq++, path, nome, crlf, mtime, salvo, valores: {}, params: [],
+    state: EditorState.create({ doc: conteudo, extensions: extensoes }),
+  };
+}
+
+function desenharAbas() {
+  const box = $("abas");
+  box.innerHTML = "";
+  abas.forEach((a, i) => {
+    const d = document.createElement("div");
+    d.className = "aba";
+    d.setAttribute("role", "tab");
+    d.setAttribute("aria-selected", String(i === ativa));
+    d.title = a.path || "Ainda não salvo";
+    const nome = document.createElement("button");
+    nome.className = "aba-nome";
+    nome.innerHTML = esc(a.nome) + (sujo(a) ? `<span class="sujo" title="Não salvo">●</span>` : "");
+    nome.onclick = () => ativar(i);
+    const x = document.createElement("button");
+    x.className = "aba-fechar";
+    x.textContent = "×";
+    x.title = "Fechar (Ctrl+W)";
+    x.setAttribute("aria-label", `Fechar ${a.nome}`);
+    x.onclick = () => fecharAba(i);
+    d.addEventListener("auxclick", (e) => { if (e.button === 1) fecharAba(i); });
+    d.append(nome, x);
+    box.appendChild(d);
+  });
+  const vazio = abas.length === 0;
+  $("sem-arquivo").hidden = !vazio;
+  $("btn-export").disabled = vazio;
+  $("btn-build").disabled = vazio;
+}
+
+async function ativar(i) {
+  if (aba()) aba().state = editor.state;
+  ativa = i;
+  const a = aba();
+  editor.setState(a.state);
+  st.path = caminhoDe(a);
+  assistente.arquivo(st.path);
+  desenharAbas();
+  desenharLista();
+  atualizarTitulo();
+  salvarSessao();
+  await lerParams();
+  // se o arquivo mudou no disco enquanto a aba estava escondida, pega a versão nova
+  if (a.path) await conferirDisco(a);
+  gerar(true);
+}
+
+async function abrirArquivo(path) {
+  const ja = abas.findIndex((a) => normal(a.path) === normal(path));
+  if (ja >= 0) return ativar(ja);
   try {
     const bruto = await invoke("read_text", { path });
     const t = bruto.replace(/\r\n/g, "\n");
-    st.path = path;
-    st.crlf = bruto.includes("\r\n");
-    st.salvo = t;
-    st.mtime = await invoke("mtime", { path });
-    st.valores = {};
-    porTexto(t);
-    localStorage.setItem("arquivo:" + st.dir, path);
-    assistente.arquivo(path);
-    desenharLista();
-    atualizarTitulo();
-    await lerParams();
-    gerar(true);
+    const a = criarAba({
+      path, nome: path.split(/[\\/]/).pop(), conteudo: t, salvo: t,
+      crlf: bruto.includes("\r\n"), mtime: await invoke("mtime", { path }),
+    });
+    abas.push(a);
+    await ativar(abas.length - 1);
   } catch (e) {
     mensagem(String(e), "erro");
   }
 }
 
+async function abrirDialogo() {
+  const r = await open({ multiple: true, filters: FILTROS, defaultPath: st.dir || undefined, title: "Abrir scripts" });
+  if (!r) return;
+  for (const p of [].concat(r)) await abrirArquivo(p);
+}
+$("btn-abrir").onclick = abrirDialogo;
+$("btn-abrir2").onclick = abrirDialogo;
+
+function novo(tipo, vazio) {
+  const m = MODELOS[tipo];
+  let n = 1;
+  while (abas.some((a) => a.nome === `${m.nome}_${n}.rhai`)) n++;
+  const conteudo = vazio ? m.vazio : m.exemplo;
+  abas.push(criarAba({ path: null, nome: `${m.nome}_${n}.rhai`, conteudo, salvo: "" }));
+  fecharMenu();
+  ativar(abas.length - 1);
+  editor.focus();
+}
+for (const b of document.querySelectorAll("[data-novo]")) b.onclick = () => novo(b.dataset.novo, !!b.dataset.vazio);
+
+async function fecharAba(i) {
+  const a = abas[i];
+  if (!a) return;
+  if (i === ativa) a.state = editor.state;
+  if (sujo(a)) {
+    const ok = await ask(`"${a.nome}" tem mudanças não salvas. Fechar mesmo assim?`, {
+      title: "Fechar arquivo", kind: "warning", okLabel: "Fechar sem salvar", cancelLabel: "Cancelar",
+    });
+    if (!ok) return;
+  }
+  invoke("ia_limpar", { path: caminhoDe(a) }).catch(() => {});
+  abas.splice(i, 1);
+  if (!abas.length) {
+    ativa = -1;
+    semArquivo();
+    return;
+  }
+  if (i < ativa) ativa--;
+  else if (i === ativa) {
+    ativa = -1;
+    return ativar(Math.min(i, abas.length - 1));
+  }
+  desenharAbas();
+  salvarSessao();
+}
+
+function semArquivo() {
+  carregando = true;
+  editor.setState(EditorState.create({ doc: "", extensions: extensoes }));
+  carregando = false;
+  st.path = "";
+  st.ultimo = null;
+  st.arquivoDoUltimo = "";
+  modoPalco(null);
+  $("params").innerHTML = `<p class="dica">Constantes numéricas do topo do script (<code>const RAIO = 2.5;</code>) viram sliders aqui.</p>`;
+  $("relatorio").innerHTML = `<p class="dica">Nada gerado ainda.</p>`;
+  $("btn-gravar").disabled = $("btn-reset").disabled = true;
+  limparMensagens();
+  estado("");
+  assistente.arquivo("");
+  desenharAbas();
+  desenharLista();
+  atualizarTitulo();
+  salvarSessao();
+}
+
 function atualizarTitulo() {
-  const rel = st.arquivos.find((a) => a.path === st.path)?.rel || st.path.split(/[\\/]/).pop() || "";
-  const sujo = st.path && texto() !== st.salvo;
-  $("atual").innerHTML = rel ? `<b>${esc(rel)}</b>${sujo ? " · não salvo" : ""}` : "";
+  const a = aba();
+  $("atual").innerHTML = a ? `<b>${esc(nomeExibido(a))}</b>${!a.path ? " · novo" : sujo(a) ? " · não salvo" : ""}` : "";
+}
+
+// abas salvas (as novas, sem arquivo, não voltam) e a ativa, para reabrir o app como estava
+function salvarSessao() {
+  localStorage.setItem("abas", JSON.stringify(abas.filter((a) => a.path).map((a) => a.path)));
+  localStorage.setItem("aba-ativa", aba()?.path || "");
+}
+
+// ---------- salvar ----------
+async function gravar(a, path, t) {
+  await invoke("write_text", { path, text: a.crlf ? t.replace(/\n/g, "\r\n") : t });
+  a.salvo = t;
+  a.mtime = await invoke("mtime", { path });
 }
 
 async function salvar() {
-  if (!st.path) return;
-  const t = texto();
-  await invoke("write_text", { path: st.path, text: st.crlf ? t.replace(/\n/g, "\r\n") : t });
-  st.salvo = t;
-  st.mtime = await invoke("mtime", { path: st.path });
+  const a = aba();
+  if (!a) return;
+  if (!a.path) return salvarComo();
+  await gravar(a, a.path, texto());
   atualizarTitulo();
+  desenharAbas();
   gerar();
 }
 
-// recarrega se outro programa (por exemplo o Claude Code) mudar o arquivo aberto
-setInterval(async () => {
-  if (!st.path || st.gerando) return;
-  const m = await invoke("mtime", { path: st.path });
-  if (!m || m === st.mtime) return;
-  st.mtime = m;
-  const t = (await invoke("read_text", { path: st.path })).replace(/\r\n/g, "\n");
-  if (t === st.salvo) return;
-  if (texto() !== st.salvo) {
-    mensagem("O arquivo mudou no disco, mas há edições não salvas aqui. Salve para sobrescrever ou reabra o arquivo para pegar a versão do disco.", "erro");
-    return;
-  }
-  st.salvo = t;
-  porTexto(t);
-  await lerParams();
+async function salvarComo() {
+  const a = aba();
+  if (!a) return false;
+  let p = await save({
+    defaultPath: (st.dir ? st.dir.replace(/[\\/]$/, "") + "/" : "") + (a.path ? a.path.split(/[\\/]/).pop() : a.nome),
+    filters: FILTROS,
+    title: "Salvar script",
+  });
+  if (!p) return false;
+  if (!/\.(rhai|geo)$/i.test(p)) p += ".rhai";
+  const antigo = caminhoDe(a);
+  await gravar(a, p, texto());
+  a.path = p;
+  a.nome = p.split(/[\\/]/).pop();
+  st.path = p;
+  if (antigo !== p) invoke("ia_limpar", { path: antigo }).catch(() => {});
+  assistente.arquivo(p);
+  if (st.dir && normal(p).startsWith(normal(st.dir))) await listar();
+  desenharAbas();
+  desenharLista();
+  atualizarTitulo();
+  salvarSessao();
   gerar();
+  return true;
+}
+
+// recarrega se outro programa (por exemplo o Claude Code) mudar o arquivo da aba ativa
+async function conferirDisco(a) {
+  const m = await invoke("mtime", { path: a.path });
+  if (!m || m === a.mtime) return false;
+  a.mtime = m;
+  const t = (await invoke("read_text", { path: a.path })).replace(/\r\n/g, "\n");
+  if (t === a.salvo) return false;
+  if (sujo(a)) {
+    mensagem("O arquivo mudou no disco, mas há edições não salvas aqui. Salve para sobrescrever ou feche e reabra a aba para pegar a versão do disco.", "erro");
+    return false;
+  }
+  a.salvo = t;
+  if (a === aba()) porTexto(t);
+  else a.state = EditorState.create({ doc: t, extensions: extensoes });
+  return true;
+}
+setInterval(async () => {
+  const a = aba();
+  if (!a || !a.path || st.gerando) return;
+  if (await conferirDisco(a)) {
+    await lerParams();
+    gerar();
+  }
 }, 1200);
+
+// ---------- menu Novo e atalhos ----------
+function fecharMenu() {
+  $("menu-novo").hidden = true;
+  $("btn-novo").setAttribute("aria-expanded", "false");
+}
+$("btn-novo").onclick = (e) => {
+  e.stopPropagation();
+  const abrir = $("menu-novo").hidden;
+  $("menu-novo").hidden = !abrir;
+  $("btn-novo").setAttribute("aria-expanded", String(abrir));
+  if (abrir) $("menu-novo").querySelector("button").focus();
+};
+document.addEventListener("click", (e) => { if (!e.target.closest(".menu-novo")) fecharMenu(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") fecharMenu();
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === "o") { e.preventDefault(); abrirDialogo(); }
+  else if (k === "w") { e.preventDefault(); if (aba()) fecharAba(ativa); }
+  else if (k === "n") { e.preventDefault(); $("btn-novo").click(); }
+  else if (k === "s" && !aba()) e.preventDefault();
+  else if (e.key === "Tab" && abas.length > 1) {
+    e.preventDefault();
+    ativar((ativa + (e.shiftKey ? -1 : 1) + abas.length) % abas.length);
+  }
+});
 
 // ---------- MCP ----------
 $("btn-mcp").onclick = async () => {
@@ -292,34 +507,14 @@ for (const b of document.querySelectorAll("[data-copiar]")) {
   };
 }
 
-// ---------- novo script ----------
-$("btn-novo").onclick = () => { $("novo").hidden = false; $("novo-nome").focus(); };
-$("novo-cancelar").onclick = () => { $("novo").hidden = true; };
-$("novo").onsubmit = async (ev) => {
-  ev.preventDefault();
-  let nome = $("novo-nome").value.trim().replace(/\\/g, "/");
-  if (!nome) return;
-  if (!/\.(rhai|geo)$/.test(nome)) nome += ".rhai";
-  if (nome.includes("..")) return mensagem("Use um caminho dentro da pasta do projeto.", "erro");
-  const path = st.dir.replace(/[\\/]$/, "") + "/" + nome;
-  if (st.arquivos.some((a) => a.path.replace(/\\/g, "/") === path.replace(/\\/g, "/"))) {
-    return mensagem(`Já existe ${nome}.`, "erro");
-  }
-  const tpl = { sprite: spriteTpl, fx: fxTpl }[$("novo-tipo").value] || modeloTpl;
-  await invoke("write_text", { path, text: tpl });
-  $("novo").hidden = true;
-  $("novo-nome").value = "";
-  await listar();
-  const a = st.arquivos.find((x) => x.path.replace(/\\/g, "/").endsWith(nome));
-  abrir(a ? a.path : path);
-};
-
 // ---------- parâmetros ----------
 async function lerParams() {
-  st.params = await invoke("params", { src: texto() });
-  for (const k of Object.keys(st.valores)) {
-    const p = st.params.find((x) => x.name === k);
-    if (!p || p.value === st.valores[k]) delete st.valores[k];
+  const a = aba();
+  if (!a) return;
+  a.params = await invoke("params", { src: texto() });
+  for (const k of Object.keys(a.valores)) {
+    const p = a.params.find((x) => x.name === k);
+    if (!p || p.value === a.valores[k]) delete a.valores[k];
   }
   desenharParams();
 }
@@ -335,20 +530,22 @@ function faixa(p) {
 }
 
 function desenharParams() {
+  const a = aba();
   const box = $("params");
-  const mexido = Object.keys(st.valores).length > 0;
+  const valores = a?.valores || {};
+  const mexido = Object.keys(valores).length > 0;
   $("btn-gravar").disabled = !mexido;
   $("btn-reset").disabled = !mexido;
-  if (!st.params.length) {
+  if (!a || !a.params.length) {
     box.innerHTML = `<p class="dica">Constantes numéricas do topo do script (<code>const RAIO = 2.5;</code>) viram sliders aqui.</p>`;
     return;
   }
   box.innerHTML = "";
-  for (const p of st.params) {
-    const atual = st.valores[p.name] ?? p.value;
+  for (const p of a.params) {
+    const atual = valores[p.name] ?? p.value;
     const f = faixa(p);
     const row = document.createElement("div");
-    row.className = "param" + (p.name in st.valores ? " mudou" : "");
+    row.className = "param" + (p.name in valores ? " mudou" : "");
     row.innerHTML = `<span title="linha ${p.line}">${esc(p.name)}</span>`;
     const r = document.createElement("input");
     Object.assign(r, { type: "range", min: Math.min(f.min, atual), max: Math.max(f.max, atual), step: f.step, value: atual });
@@ -360,9 +557,9 @@ function desenharParams() {
       let x = Number(val);
       if (!Number.isFinite(x)) return;
       if (p.int) x = Math.round(x);
-      if (x === p.value) delete st.valores[p.name]; else st.valores[p.name] = x;
-      row.classList.toggle("mudou", p.name in st.valores);
-      const m = Object.keys(st.valores).length > 0;
+      if (x === p.value) delete valores[p.name]; else valores[p.name] = x;
+      row.classList.toggle("mudou", p.name in valores);
+      const m = Object.keys(valores).length > 0;
       $("btn-gravar").disabled = !m;
       $("btn-reset").disabled = !m;
       gerarLogo();
@@ -377,25 +574,46 @@ function desenharParams() {
 let timerParam = null;
 function gerarLogo() { clearTimeout(timerParam); timerParam = setTimeout(() => gerar(), 120); }
 
-$("btn-reset").onclick = () => { st.valores = {}; desenharParams(); gerar(); };
+$("btn-reset").onclick = () => { if (!aba()) return; aba().valores = {}; desenharParams(); gerar(); };
 $("btn-gravar").onclick = async () => {
-  const novo = await invoke("apply_params", { src: texto(), values: Object.entries(st.valores) });
-  st.valores = {};
-  porTexto(novo);
+  const a = aba();
+  if (!a) return;
+  const novoTexto = await invoke("apply_params", { src: texto(), values: Object.entries(a.valores) });
+  a.valores = {};
+  porTexto(novoTexto);
   await salvar();
   await lerParams();
 };
 
 // ---------- gerar ----------
+const AVISO_VAZIO = {
+  model: "Modelo vazio: acrescente peças em build(), por exemplo box(0.5, 0.5, 0.5).",
+  fx: "Efeito vazio: acrescente emissores com particles(#{ ... }) na lista de effect(...).",
+  sprites: "Nada para mostrar ainda.",
+};
+
 async function gerar(novoArquivo = false) {
-  if (!st.path) return;
+  const a = aba();
+  if (!a) return;
   if (st.gerando) { st.pendente = true; return; }
   st.gerando = true;
   $("pulso").classList.add("ativo");
   estado("Gerando…");
+  const path = caminhoDe(a);
   try {
-    const r = await invoke("build", { path: st.path, src: texto(), values: Object.entries(st.valores) });
-    const reenquadrar = novoArquivo || st.arquivoDoUltimo !== st.path || st.ultimo !== r.kind;
+    const r = await invoke("build", { path, src: texto(), values: Object.entries(a.valores) });
+    if (aba() !== a) return; // trocou de aba enquanto gerava; a nova aba gera de novo
+    const reenquadrar = novoArquivo || st.arquivoDoUltimo !== path || st.ultimo !== r.kind;
+    if (r.kind === "vazio") {
+      st.ultimo = null;
+      st.arquivoDoUltimo = path;
+      modoPalco(null, AVISO_VAZIO[r.what] || AVISO_PALCO);
+      $("relatorio").innerHTML = `<p class="dica">Vazio por enquanto.</p>`;
+      limparMensagens();
+      editor.dispatch({ effects: marcarErro.of(null) });
+      estado(`Pronto em ${tempo(r.seconds)}`, "ok");
+      return;
+    }
     if (r.kind === "model") {
       const buf = await invoke("last_glb");
       const nomes = await v3.carregar(buf, reenquadrar, v3.clipeAtual());
@@ -420,14 +638,14 @@ async function gerar(novoArquivo = false) {
       await v2.mostrar(lista, !reenquadrar);
     }
     st.ultimo = r.kind;
-    st.arquivoDoUltimo = st.path;
+    st.arquivoDoUltimo = path;
     modoPalco(r.kind);
     relatorio(r);
     limparMensagens();
     editor.dispatch({ effects: marcarErro.of(null) });
     estado(`Pronto em ${tempo(r.seconds)}`, "ok");
-    $("btn-export").disabled = false;
   } catch (e) {
+    if (aba() !== a) return;
     const msg = String(e);
     const linha = Number((msg.match(/line (\d+)/i) || [])[1]) || null;
     editor.dispatch({ effects: marcarErro.of(linha) });
@@ -485,12 +703,17 @@ function relatorio(r) {
 
 // ---------- exportar ----------
 $("btn-export").onclick = async () => {
-  if (!st.path) return;
+  const a = aba();
+  if (!a) return;
+  if (!a.path) {
+    mensagem("Salve o script antes de exportar: os arquivos vão para a pasta out/ ao lado dele.", "erro");
+    if (!(await salvarComo())) return;
+  }
   $("btn-export").disabled = true;
   $("pulso").classList.add("ativo");
   estado("Exportando…");
   try {
-    const r = await invoke("export", { path: st.path, src: texto(), values: Object.entries(st.valores), zoom: 8 });
+    const r = await invoke("export", { path: a.path, src: texto(), values: Object.entries(a.valores), zoom: 8 });
     estado(`Exportado: ${r.files.length} arquivos`, "ok");
     const div = document.createElement("div");
     div.className = "msg ok";
@@ -506,7 +729,7 @@ $("btn-export").onclick = async () => {
     mensagem(String(e), "erro");
     estado("Falha ao exportar", "erro");
   } finally {
-    $("btn-export").disabled = false;
+    $("btn-export").disabled = !aba();
     $("pulso").classList.remove("ativo");
   }
 };
@@ -533,13 +756,44 @@ function num(n) { return Number(n ?? 0).toLocaleString("pt-BR"); }
 function fmt(x, int) { return int ? String(Math.round(x)) : String(Number(x.toPrecision(5))); }
 function tempo(s) { return s < 1 ? `${Math.round(s * 1000)} ms` : `${s.toFixed(1)} s`; }
 
-window.addEventListener("beforeunload", (e) => { if (st.path && texto() !== st.salvo) e.preventDefault(); });
+// ao fechar a janela com abas não salvas, pergunta antes
+getCurrentWindow().onCloseRequested(async (e) => {
+  if (aba()) aba().state = editor.state;
+  salvarSessao();
+  const pendentes = abas.filter(sujo).map((a) => a.nome);
+  if (!pendentes.length) return;
+  const ok = await ask(`Há mudanças não salvas em: ${pendentes.join(", ")}. Fechar o GeoMeshy Studio mesmo assim?`, {
+    title: "Fechar o GeoMeshy Studio", kind: "warning", okLabel: "Fechar sem salvar", cancelLabel: "Cancelar",
+  });
+  if (!ok) e.preventDefault();
+});
 
 // ---------- início ----------
 (async () => {
   const arg = await invoke("start_arg");
-  if (arg) { st.dir = arg.dir; localStorage.setItem("pasta", arg.dir); if (arg.file) localStorage.setItem("arquivo:" + arg.dir, arg.file); }
+  if (arg) { st.dir = arg.dir; localStorage.setItem("pasta", arg.dir); }
   await listar();
-  const ultimo = localStorage.getItem("arquivo:" + st.dir);
-  if (ultimo && st.arquivos.some((a) => a.path === ultimo)) abrir(ultimo);
+  // reabre as abas da última vez (e o arquivo passado ao abrir o app, se houver)
+  let caminhos = [];
+  try { caminhos = JSON.parse(localStorage.getItem("abas") || "[]"); } catch { caminhos = []; }
+  if (!caminhos.length) {
+    const antigo = localStorage.getItem("arquivo:" + st.dir); // versão anterior guardava só um arquivo
+    if (antigo) caminhos = [antigo];
+  }
+  const ativaAntes = localStorage.getItem("aba-ativa");
+  for (const p of caminhos) {
+    try {
+      if (!(await invoke("mtime", { path: p }))) continue;
+      const bruto = await invoke("read_text", { path: p });
+      const t = bruto.replace(/\r\n/g, "\n");
+      abas.push(criarAba({ path: p, nome: p.split(/[\\/]/).pop(), conteudo: t, salvo: t, crlf: bruto.includes("\r\n"), mtime: await invoke("mtime", { path: p }) }));
+    } catch { /* arquivo sumiu: não reabre */ }
+  }
+  if (arg?.file) {
+    await abrirArquivo(arg.file);
+    return;
+  }
+  if (!abas.length) return semArquivo();
+  const i = Math.max(0, abas.findIndex((a) => normal(a.path) === normal(ativaAntes)));
+  await ativar(i);
 })();

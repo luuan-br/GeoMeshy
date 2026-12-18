@@ -249,7 +249,10 @@ fn effect(name: &str, list: Array, b: Option<Map>) -> Res<Effect> {
     if let Some(m) = b {
         fx.bake = bake(&m)?;
     }
-    fx.check()?;
+    // an effect with no emitters yet is allowed while it is being written; export refuses it
+    if !fx.emitters.is_empty() {
+        fx.check()?;
+    }
     Ok(fx)
 }
 

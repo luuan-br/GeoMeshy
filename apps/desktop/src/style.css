@@ -111,7 +111,7 @@ input[type="range"] { accent-color: var(--ambar); }
 .novo { display: grid; gap: 6px; padding: 0 12px 10px; }
 .novo-botoes { display: flex; gap: 6px; }
 
-.codigo { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; min-height: 0; border-right: 1px solid var(--linha); }
+.codigo { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; border-right: 1px solid var(--linha); }
 .editor { min-height: 0; overflow: hidden; }
 .editor .cm-editor { height: 100%; font-size: 13.5px; }
 .editor .cm-scroller { font-family: var(--mono); line-height: 1.55; }
@@ -123,7 +123,7 @@ input[type="range"] { accent-color: var(--ambar); }
 .msg.ok { color: var(--grama); }
 .msg button { margin-left: 8px; }
 
-.visual { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+.visual { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; min-width: 0; }
 .palco { position: relative; background: var(--fundo-palco); min-height: 0; overflow: hidden; }
 .v3d, .v2d { position: absolute; inset: 0; }
 .v3d canvas { display: block; }
@@ -205,7 +205,7 @@ input[type="range"] { accent-color: var(--ambar); }
 .paleta-dica { font-size: 12px; color: var(--texto-2); margin: 6px 0 0; }
 
 /* assistente */
-.assistente { border-top: 1px solid var(--linha); background: var(--painel); display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; max-height: 46vh; min-height: 0; }
+.assistente { border-top: 1px solid var(--linha); background: var(--painel); display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); min-width: 0; max-height: 46vh; min-height: 0; }
 .assistente.recolhido { grid-template-rows: auto; }
 .assistente.recolhido > :not(.as-topo) { display: none; }
 .as-topo { display: flex; align-items: center; gap: 8px; padding: 6px 12px; }
@@ -239,3 +239,27 @@ input[type="range"] { accent-color: var(--ambar); }
 .mcp-codigo { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: start; }
 .mcp-codigo pre { margin: 0; padding: 8px 10px; background: var(--grafite); border: 1px solid var(--linha); border-radius: 6px; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; }
 .mcp form { margin-top: 14px; text-align: right; }
+
+/* abas de arquivos abertos */
+.abas { display: flex; overflow-x: auto; background: var(--painel); border-bottom: 1px solid var(--linha); min-height: 34px; }
+.aba { display: flex; align-items: center; border-right: 1px solid var(--linha); max-width: 220px; }
+.aba button { border: 0; border-radius: 0; background: none; font-size: 13px; }
+.aba-nome { padding: 7px 4px 7px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--texto-2); }
+.aba-nome .sujo { color: var(--ambar); margin-left: 5px; }
+.aba-fechar { padding: 4px 9px; color: var(--texto-2); }
+.aba-fechar:hover:not(:disabled) { color: var(--coral); background: #3a2f36; }
+.aba[aria-selected="true"] { background: var(--grafite); box-shadow: inset 0 2px var(--ambar); }
+.aba[aria-selected="true"] .aba-nome { color: var(--texto); }
+.editor-area { position: relative; min-height: 0; min-width: 0; overflow: hidden; }
+.editor-area .editor { height: 100%; }
+.sem-arquivo { position: absolute; inset: 0; background: var(--grafite); display: grid; align-content: center; justify-items: center; gap: 6px; padding: 20px; text-align: center; }
+.sem-arquivo p { margin: 0; }
+.sem-arquivo-botoes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+
+/* menu Novo */
+.menu-novo { position: relative; }
+.menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; min-width: 190px; display: grid; padding: 6px; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+.menu[hidden] { display: none; }
+.menu button { border: 0; background: none; text-align: left; padding: 6px 10px; border-radius: 5px; }
+.menu button:hover, .menu button:focus-visible { background: #3a4152; }
+.menu-grupo { margin: 6px 10px 2px; font-size: 12px; color: var(--texto-2); }

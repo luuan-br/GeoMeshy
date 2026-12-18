@@ -9,6 +9,20 @@
   <header class="top">
     <div class="brand"><span class="cube" aria-hidden="true"></span>GeoMeshy Studio</div>
     <button id="pasta" class="pasta" title="Escolher a pasta do projeto">Abrir pasta…</button>
+    <button id="btn-abrir" title="Abrir um ou mais scripts de qualquer pasta (Ctrl+O)">Abrir arquivo…</button>
+    <div class="menu-novo">
+      <button id="btn-novo" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-novo" title="Criar um script (Ctrl+N)">Novo ▾</button>
+      <div class="menu" id="menu-novo" role="menu" hidden>
+        <p class="menu-grupo">Vazio</p>
+        <button role="menuitem" data-novo="model" data-vazio="1">Modelo 3D</button>
+        <button role="menuitem" data-novo="sprite" data-vazio="1">Sprite 2D</button>
+        <button role="menuitem" data-novo="fx" data-vazio="1">Partículas</button>
+        <p class="menu-grupo">Com exemplo</p>
+        <button role="menuitem" data-novo="model">Modelo 3D</button>
+        <button role="menuitem" data-novo="sprite">Sprite 2D (animado)</button>
+        <button role="menuitem" data-novo="fx">Partículas</button>
+      </div>
+    </div>
     <button id="btn-mcp" class="mini" title="Comandos para usar esta pasta por MCP (Claude Code, Claude Desktop)">Usar com MCP</button>
     <div class="arquivo-atual" id="atual"></div>
     <div class="acoes">
@@ -21,25 +35,26 @@
 
   <main class="area">
     <nav class="arquivos" aria-label="Arquivos do projeto">
-      <div class="arquivos-topo">
-        <span>Scripts</span>
-        <button id="btn-novo" class="mini" disabled title="Criar um script novo">Novo</button>
-      </div>
-      <form id="novo" class="novo" hidden>
-        <input id="novo-nome" placeholder="pasta/nome" required />
-        <select id="novo-tipo">
-          <option value="model">Modelo 3D</option>
-          <option value="sprite">Sprite 2D</option>
-          <option value="fx">Partículas</option>
-        </select>
-        <div class="novo-botoes"><button type="submit" class="mini primario">Criar</button><button type="button" id="novo-cancelar" class="mini">Cancelar</button></div>
-      </form>
+      <div class="arquivos-topo"><span>Scripts da pasta</span></div>
       <ul id="lista"></ul>
       <p class="vazio" id="lista-vazia">Abra uma pasta com scripts <code>.rhai</code> ou <code>.geo</code>. A pasta <code>examples</code> do GeoMeshy é um bom começo.</p>
     </nav>
 
     <section class="codigo">
-      <div id="editor" class="editor"></div>
+      <div class="abas" id="abas" role="tablist" aria-label="Arquivos abertos"></div>
+      <div class="editor-area">
+        <div id="editor" class="editor"></div>
+        <div class="sem-arquivo" id="sem-arquivo" hidden>
+          <p>Nenhum arquivo aberto.</p>
+          <p class="dica">Crie um script vazio, abra um arquivo ou escolha um da lista à esquerda.</p>
+          <div class="sem-arquivo-botoes">
+            <button class="primario" data-novo="model" data-vazio="1">Modelo 3D vazio</button>
+            <button class="primario" data-novo="sprite" data-vazio="1">Sprite 2D vazio</button>
+            <button class="primario" data-novo="fx" data-vazio="1">Partículas vazio</button>
+            <button id="btn-abrir2">Abrir arquivo…</button>
+          </div>
+        </div>
+      </div>
       <div id="mensagens" class="mensagens" role="status"></div>
       <section class="assistente" id="assistente" aria-label="Assistente">
         <div class="as-topo">

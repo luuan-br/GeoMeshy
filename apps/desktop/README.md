@@ -6,7 +6,15 @@ em pixel art com animação de folha ou efeito de partículas (prévia 3D e flip
 
 ## Uso
 
-- **Abrir pasta…**: escolha a pasta do projeto (por exemplo `examples/`). A lista mostra os scripts.
+- **Abrir pasta…**: escolha a pasta do projeto (por exemplo `examples/`). A lista à esquerda mostra
+  os scripts dela; clique para abrir.
+- **Abrir arquivo…** (`Ctrl+O`): abre um ou mais scripts de qualquer pasta.
+- **Novo** (`Ctrl+N`): cria um script **vazio** ou **com exemplo** de modelo 3D, sprite 2D ou
+  partículas. Ele abre numa aba nova, ainda sem arquivo; `Ctrl+S` pergunta onde salvar
+  (`Ctrl+Shift+S` salva com outro nome).
+- **Abas**: cada arquivo aberto fica numa aba, com o próprio desfazer, sliders e conversa do
+  assistente. `×` ou `Ctrl+W` fecha (pergunta se houver mudança não salva), `Ctrl+Tab` troca.
+  As abas salvas voltam quando o app é reaberto; ao fechar o app com mudanças não salvas, ele pergunta.
 - Ao editar, o script é gerado de novo após uma pausa curta. `Ctrl+S` salva, `Ctrl+Enter` gera.
 - **Parâmetros**: cada `const NOME = número;` do topo do script vira um slider. Os sliders mudam só a
   prévia; **Gravar no script** escreve os valores no arquivo.

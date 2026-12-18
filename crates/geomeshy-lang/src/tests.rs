@@ -334,3 +334,13 @@ fn rigged_models_from_scripts() {
     let e = crate::run_model("fn build() { let s = skeleton(); s.bone(\"a\", \"\", [0,0,0]); let c = clip(\"x\", 1.0); c.rot(\"b\", [[0,0,0,0]]); rig(box(1,1,1), s, [c]) }", None).unwrap_err();
     assert!(e.contains("no bone named `b`"), "{e}");
 }
+
+#[test]
+fn empty_starting_points_run() {
+    let m = crate::run_any("fn build() { join([]) }", None, false, None).unwrap();
+    assert!(matches!(m, crate::Output::Model(ref m) if m.mesh.is_empty()));
+    let fx = crate::run_any("fn build() { effect(\"efeito\", [], #{ frames: 8 }) }", None, false, None).unwrap();
+    assert!(matches!(fx, crate::Output::Effect(ref f) if f.emitters.is_empty()));
+    let s = crate::run_any("fn build() { sprite(32, 32) }", None, false, None).unwrap();
+    assert!(matches!(s, crate::Output::Sprites(ref v) if v.len() == 1));
+}

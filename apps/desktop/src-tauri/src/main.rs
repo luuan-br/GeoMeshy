@@ -132,11 +132,16 @@ async fn build(
 ) -> Result<Value, String> {
     let (res, bytes) = tauri::async_runtime::spawn_blocking(move || -> Result<(Value, Ultimo), String> {
         let (out, secs) = rodar(&path, &src, &values)?;
+        if geomeshy_workflow::asset::is_empty(&out) {
+            let what = match out {
+                Output::Model(_) => "model",
+                Output::Effect(_) => "fx",
+                Output::Sprites(_) => "sprites",
+            };
+            return Ok((json!({ "kind": "vazio", "what": what, "seconds": secs }), Ultimo::default()));
+        }
         Ok(match out {
             Output::Model(m) => {
-                if m.mesh.is_empty() {
-                    return Err("build() devolveu uma malha vazia".into());
-                }
                 let rep = geomeshy_validation::check::report(&m.mesh, m.meta.expect.as_ref())
                     .map_err(|e| e.to_string())?;
                 let glb = glb_de(&m)?;
