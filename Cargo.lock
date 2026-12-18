@@ -278,6 +278,8 @@ dependencies = [
 name = "geomeshy-mcp"
 version = "0.1.0"
 dependencies = [
+ "geomeshy-export",
+ "geomeshy-lang",
  "geomeshy-workflow",
  "serde_json",
 ]
@@ -349,9 +351,11 @@ version = "0.1.0"
 dependencies = [
  "geomeshy-core",
  "geomeshy-export",
+ "geomeshy-fx",
  "geomeshy-lang",
  "geomeshy-mesh",
  "geomeshy-render",
+ "geomeshy-sprite",
  "geomeshy-validation",
  "serde_json",
  "sha2",

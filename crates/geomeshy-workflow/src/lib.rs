@@ -4,6 +4,8 @@
 //! `<name>.png` (contact sheet) and `<name>.json` (checks). The agent looks at the
 //! PNG and JSON, then edits. Port of `__main__.py`, `workflow.py` and `studio.py`.
 
+pub mod asset;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 

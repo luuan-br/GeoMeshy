@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 mod ia;
 
@@ -15,7 +15,6 @@ use serde_json::{json, Value};
 use tauri::ipc::Response;
 use tauri::State;
 
-const LIMITE: Duration = Duration::from_secs(120);
 const IGNORAR: [&str; 6] = ["out", "target", "node_modules", ".git", "dist", ".godot"];
 
 #[derive(Default)]
@@ -108,13 +107,7 @@ fn apply_params(src: String, values: Vec<(String, f64)>) -> String {
 }
 
 fn rodar(path: &str, src: &str, values: &[(String, f64)]) -> Result<(Output, f64), String> {
-    let p = Path::new(path);
-    let base = p.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
-    let geo = p.extension().is_some_and(|x| x == "geo");
-    let src = geomeshy_lang::apply_params(src, values);
-    let t = Instant::now();
-    let out = geomeshy_lang::run_any(&src, Some(&base), geo, Some(LIMITE))?;
-    Ok((out, t.elapsed().as_secs_f64()))
+    geomeshy_workflow::asset::run_source(Path::new(path), src, values)
 }
 
 fn glb_de(m: &geomeshy_lang::Model) -> Result<Vec<u8>, String> {
@@ -225,35 +218,8 @@ fn last_png(i: usize, ultimo: State<'_, Mutex<Ultimo>>) -> Response {
 #[tauri::command]
 async fn export(path: String, src: String, values: Vec<(String, f64)>, zoom: usize) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
-        let p = Path::new(&path);
-        let stem = geomeshy_workflow::stem(p);
-        let dir = geomeshy_workflow::default_out(p);
         let (out, secs) = rodar(&path, &src, &values)?;
-        let mut files = vec![];
-        match out {
-            Output::Model(mut m) => {
-                if m.mesh.name.is_empty() {
-                    m.mesh.name = stem.clone();
-                }
-                geomeshy_workflow::write_outputs(&m, &stem, &dir, secs)?;
-                for ext in ["glb", "obj", "stl", "png", "html", "json"] {
-                    files.push(format!("{stem}.{ext}"));
-                }
-                if m.rig.as_ref().is_some_and(|r| !r.clips.is_empty()) {
-                    files.push(format!("{stem}_anim.png"));
-                }
-            }
-            Output::Effect(mut fx) => {
-                if fx.name == "fx" {
-                    fx.name = stem.clone();
-                }
-                files = geomeshy_fx::godot::export(&fx, &dir, &stem).map_err(|e| e.to_string())?;
-            }
-            Output::Sprites(list) => {
-                files = geomeshy_sprite::anim::write_all(&list, &dir, &stem, zoom.clamp(1, 32), 0x6b8e5a)
-                    .map_err(|e| e.to_string())?;
-            }
-        }
+        let (dir, files) = geomeshy_workflow::asset::export(Path::new(&path), out, secs, zoom)?;
         Ok(json!({ "dir": dir.to_string_lossy(), "files": files }))
     })
     .await

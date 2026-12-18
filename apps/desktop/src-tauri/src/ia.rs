@@ -13,8 +13,6 @@ use anthropic::types::beta::messages::{
     BetaToolResultBlockParam, BetaToolResultBlockParamContent, BetaToolUseBlock, MessageCreateParams,
 };
 use anthropic::Client;
-use geomeshy_lang::Output;
-use geomeshy_sprite::Canvas;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -184,92 +182,6 @@ returns the measurements or the error, plus an image of the result.",
 
 // ---------- retorno da ferramenta ----------
 
-/// Imagem do resultado para o Claude conferir (PNG).
-fn imagem(out: &Output) -> Option<Vec<u8>> {
-    match out {
-        Output::Model(m) if m.rig.as_ref().is_some_and(|r| !r.clips.is_empty()) => {
-            let style = m.meta.style.as_deref().and_then(geomeshy_render::Style::parse).unwrap_or(geomeshy_render::Style::Studio);
-            geomeshy_workflow::anim_sheet(m, style, 5).map(|i| i.encode_png())
-        }
-        Output::Model(m) => {
-            let style = m
-                .meta
-                .style
-                .as_deref()
-                .and_then(geomeshy_render::Style::parse)
-                .unwrap_or(geomeshy_render::Style::Studio);
-            let o = geomeshy_render::SheetOptions {
-                views: ["front", "side", "three_quarter"].map(String::from).to_vec(),
-                size: 380,
-                title: m.meta.title.clone().unwrap_or_default(),
-                style,
-                ..Default::default()
-            };
-            geomeshy_render::sheet(&m.mesh, &o).ok().map(|i| i.encode_png())
-        }
-        Output::Sprites(list) => {
-            let cells: Vec<Canvas> = list
-                .iter()
-                .take(6)
-                .map(|it| {
-                    let c = &it.canvas;
-                    let z = (480 / c.w.max(c.h).max(1)).clamp(1, 10);
-                    c.on_background(0x6b8e5a).zoom(z)
-                })
-                .collect();
-            let rows: Vec<Vec<&Canvas>> = cells.iter().map(|c| vec![c]).collect();
-            let sheet = Canvas::sheet(&rows);
-            (sheet.w <= 2000 && sheet.h <= 2000).then(|| sheet.encode_png())
-        }
-        Output::Effect(fx) => {
-            let s = fx.bake();
-            let z = (160 / fx.bake.size[1].max(1)).clamp(1, 6);
-            let mut s = s.on_background(0x232833).zoom(z);
-            if s.w > 1800 {
-                s = s.crop(0, 0, 1800, s.h);
-            }
-            Some(s.encode_png())
-        }
-    }
-}
-
-fn resumo(out: &Output, secs: f64) -> String {
-    match out {
-        Output::Model(m) => {
-            let rep = geomeshy_validation::check::report(&m.mesh, m.meta.expect.as_ref())
-                .map(|r| r.to_string())
-                .unwrap_or_default();
-            let anim = m.rig.as_ref().map_or(String::new(), |r| {
-                let clips: Vec<String> = r.clips.iter().map(|c| format!("{} ({}s{})", c.name, c.length, if c.looped { ", loop" } else { "" })).collect();
-                format!(" Rig: {} bones, clips: {}. The image shows each clip as a row of poses at the three-quarter view.", r.skeleton.bones.len(), clips.join(", "))
-            });
-            format!("Built a model in {secs:.2}s. Report: {rep}.{anim}")
-        }
-        Output::Sprites(list) => {
-            let itens: Vec<String> = list
-                .iter()
-                .map(|it| {
-                    let c = &it.canvas;
-                    let a = it.anim.as_ref().map_or(String::new(), |a| {
-                        format!(", {} rows x {} frames of {}x{} at {} fps", a.row_count(c), a.columns(c), a.frame[0], a.frame[1], a.fps)
-                    });
-                    format!("{} {}x{} px, {} colors{a}", if it.name.is_empty() { "sprite" } else { &it.name }, c.w, c.h, c.colors().len())
-                })
-                .collect();
-            format!("Built {} sprite(s) in {secs:.2}s: {}. The image shows them zoomed on green.", list.len(), itens.join("; "))
-        }
-        Output::Effect(fx) => format!(
-            "Built a particle effect in {secs:.2}s: {} emitter(s), {:.2}s {}, flipbook {} frames of {}x{} px (shown zoomed on dark).",
-            fx.emitters.len(),
-            fx.duration(),
-            if fx.one_shot() { "one shot" } else { "loop" },
-            fx.bake.frames,
-            fx.bake.size[0],
-            fx.bake.size[1]
-        ),
-    }
-}
-
 fn evento(app: &AppHandle, v: Value) {
     let _ = app.emit("ia-evento", v);
 }
@@ -286,8 +198,8 @@ fn executar(app: &AppHandle, path: &str, call: &BetaToolUseBlock) -> BetaToolRes
     match crate::rodar(path, &entrada.script, &[]) {
         Err(e) => call.error_result(format!("The script failed: {e}")),
         Ok((out, secs)) => {
-            let mut c = BetaToolResultBlockParamContent::from(resumo(&out, secs));
-            if let Some(png) = imagem(&out) {
+            let mut c = BetaToolResultBlockParamContent::from(geomeshy_workflow::asset::summary(&out, secs));
+            if let Some(png) = geomeshy_workflow::asset::preview_png(&out) {
                 c.push(BetaImageBlockParam::from_bytes(png, anthropic::types::beta::messages::BetaBase64ImageSourceMediaType::Png));
             }
             call.result(c)
@@ -442,9 +354,10 @@ mod tests {
         assert!(req.iter().any(|x| x == "script") && req.iter().any(|x| x == "resumo"));
     }
 
-    fn rodar(src: &str) -> (Output, f64) {
+    fn rodar(src: &str) -> (geomeshy_lang::Output, f64) {
         (geomeshy_lang::run_any(src, None, false, None).unwrap(), 0.01)
     }
+    use geomeshy_workflow::asset::{preview_png as imagem, summary as resumo};
 
     #[test]
     fn imagens_de_retorno() {
